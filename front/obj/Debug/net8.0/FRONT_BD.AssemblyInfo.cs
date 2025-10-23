@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("FRONT_BD")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+ffb8eb32053ec8dd7081d1abdbee82c0a3418306")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+9001705ae18beed9f4cdef484bf586898ec955e2")]
 [assembly: System.Reflection.AssemblyProductAttribute("FRONT_BD")]
 [assembly: System.Reflection.AssemblyTitleAttribute("FRONT_BD")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

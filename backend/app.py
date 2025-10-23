@@ -1,6 +1,7 @@
 # app.py
-from flask import Flask, jsonify, request    # Flask para rutas y JSON
-from datetime import datetime
+from flask import Flask, jsonify, request, g    # Flask para rutas y JSON
+from datetime import datetime, timedelta
+import secrets
 from Queries import (
     query_top_salas_reservadas, crear_reserva, query_turnos_demandados,
     query_promedio_participantes_salas, query_historial_reservas_participante,
@@ -20,7 +21,7 @@ from ABM_Queries import (
     query_actualizar_asistencia, query_listar_participantes_disponibles,
     query_listar_salas_disponibles,
     query_listar_participantes_abm, query_obtener_participante, query_crear_participante,
-    query_actualizar_participante, query_eliminar_participante, query_login_existe,
+    query_actualizar_participante, query_eliminar_participante, query_login_obtener,
     query_listar_sanciones_abm, query_obtener_sancion, query_crear_sancion,
     query_actualizar_sancion, query_eliminar_sancion, query_participante_existe,
     query_listar_participantes_dropdown, query_participante_sancionado,
@@ -31,6 +32,117 @@ from ABM_Queries import (
 # ↑ Importo las funciones que hablan con la BD
 
 app = Flask(__name__)                         # Creo la app web
+
+TOKEN_TTL = timedelta(hours=8)
+_active_tokens: dict[str, dict[str, datetime | str]] = {}
+_PUBLIC_PATHS = {"/auth/login"}
+
+
+def _normalize_path(path: str) -> str:
+    if not path:
+        return "/"
+    if len(path) > 1 and path.endswith("/"):
+        path = path[:-1]
+    return path.lower()
+
+
+def _extract_token() -> str | None:
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        return auth_header[7:].strip()
+    return None
+
+
+def _unauthorized(message: str):
+    return {
+        "ok": False,
+        "error": message,
+        "data": None,
+        "meta": None
+    }, 401
+
+
+@app.before_request
+def require_auth():
+    if request.method == "OPTIONS":
+        return
+
+    path = _normalize_path(request.path)
+    if path in _PUBLIC_PATHS or path.startswith("/static"):
+        return
+
+    token = _extract_token()
+    if not token or token not in _active_tokens:
+        return _unauthorized("No autorizado.")
+
+    session_info = _active_tokens[token]
+    expires_at = session_info["expires_at"]
+    assert isinstance(expires_at, datetime)
+    if expires_at < datetime.utcnow():
+        del _active_tokens[token]
+        return _unauthorized("La sesión expiró. Inicie sesión nuevamente.")
+
+    # Refrescar vigencia
+    session_info["expires_at"] = datetime.utcnow() + TOKEN_TTL
+    g.current_user = session_info["email"]
+
+
+@app.post("/auth/login")
+def auth_login():
+    body = request.get_json(force=True)
+    correo = (body or {}).get("correo")
+    contrasenia = (body or {}).get("contrasenia")
+
+    if not correo or not contrasenia:
+        return {
+            "ok": False,
+            "error": "Correo y contrase\u00f1a son requeridos.",
+            "data": None,
+            "meta": None
+        }, 400
+
+    row = query_login_obtener(correo)
+    if not row or row.get("contrasenia") != contrasenia:
+        return _unauthorized("Credenciales inv\u00e1lidas.")
+
+    token = secrets.token_hex(32)
+    _active_tokens[token] = {
+        "email": correo,
+        "expires_at": datetime.utcnow() + TOKEN_TTL
+    }
+
+    return {
+        "ok": True,
+        "error": None,
+        "data": {"token": token, "email": correo},
+        "meta": None
+    }, 200
+
+
+@app.get("/auth/me")
+def auth_me():
+    email = getattr(g, "current_user", None)
+    if not email:
+        return _unauthorized("No autorizado.")
+    return {
+        "ok": True,
+        "error": None,
+        "data": {"email": email},
+        "meta": None
+    }, 200
+
+
+@app.post("/auth/logout")
+def auth_logout():
+    token = _extract_token()
+    if token and token in _active_tokens:
+        del _active_tokens[token]
+    return {
+        "ok": True,
+        "error": None,
+        "data": None,
+        "meta": None
+    }, 200
 
 # 1 Salas más resevadas
 @app.get("/Salas/top")               # Ruta GET /salas/top-reservas
@@ -1464,15 +1576,6 @@ def post_participante():
             "meta": None
         }, 400
 
-    # Validar que el login/email exista
-    if not query_login_existe(email):
-        return {
-            "ok": False,
-            "error": f"El email {email} no existe en la tabla login",
-            "data": None,
-            "meta": None
-        }, 400
-
     try:
         query_crear_participante(ci, nombre, apellido, email)
         return {
@@ -1512,15 +1615,6 @@ def put_participante():
         return {
             "ok": False,
             "error": "CI, nombre, apellido y email no pueden estar vacíos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    # Validar que el login/email exista
-    if not query_login_existe(email):
-        return {
-            "ok": False,
-            "error": f"El email {email} no existe en la tabla login",
             "data": None,
             "meta": None
         }, 400

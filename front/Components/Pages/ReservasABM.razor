@@ -4,7 +4,7 @@
 
 <h3>ABM Reservas</h3>
 
-<div class="row g-2 mb-3">
+<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault>
     <div class="col-auto">
         <label class="form-label">Nombre Sala</label>
         <input type="text" class="form-control" @bind="nombreSalaFiltro" @bind:event="oninput" placeholder="Opcional" />
@@ -32,15 +32,15 @@
         <input type="date" class="form-control" @bind="hastaFiltro" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
     </div>
     <div class="col-auto">
-        <label class="form-label">Límite</label>
+        <label class="form-label">L&iacute;mite</label>
         <input type="number" class="form-control" @bind="limiteFiltro" @bind:event="oninput" min="1" max="1000" style="width: 90px;" />
     </div>
     <div class="col-auto align-self-end">
-        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
-        <button class="btn btn-secondary ms-2" @onclick="Limpiar" disabled="@(loading)">Limpiar</button>
+        <button type="submit" class="btn btn-primary" disabled="@(loading)">Buscar</button>
+        <button type="button" class="btn btn-secondary ms-2" @onclick="Limpiar" disabled="@(loading)">Limpiar</button>
     </div>
     <div class="col-auto align-self-end ms-auto">
-        <button class="btn btn-success" @onclick="MostrarFormularioAlta" disabled="@(loading)">
+        <button type="button" class="btn btn-success" @onclick="MostrarFormularioAlta" disabled="@(loading)">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-plus-circle" viewBox="0 0 16 16">
                 <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/>
                 <path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4"/>
@@ -48,7 +48,7 @@
             Agregar Reserva
         </button>
     </div>
-</div>
+</form>
 
 @if (loading)
 {
@@ -482,6 +482,11 @@ else
     async Task Buscar()
     {
         await CargarReservasAsync();
+    }
+
+    async Task OnSubmitBuscar()
+    {
+        await Buscar();
     }
 
     void Limpiar()

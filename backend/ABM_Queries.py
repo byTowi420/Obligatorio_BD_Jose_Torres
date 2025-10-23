@@ -289,11 +289,11 @@ def query_eliminar_participante(ci):
     """
     return execute(sql, (ci,))
 
-# Verificar si email/login existe
-def query_login_existe(email):
-    sql = "SELECT COUNT(*) as count FROM login WHERE correo = %s"
-    result = fetch_one(sql, (email,))
-    return result and result.get('count', 0) > 0
+# Auth helpers
+def query_login_obtener(correo):
+    sql = "SELECT correo, contrasenia FROM login WHERE correo = %s"
+    return fetch_one(sql, (correo,))
+
 
 # ==================== SANCIONES ====================
 

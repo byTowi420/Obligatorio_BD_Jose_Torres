@@ -1,0 +1,70 @@
+@page "/login"
+@layout Layout.LoginLayout
+@inject AuthState Auth
+@inject NavigationManager Nav
+
+<h3 class="mb-4 text-center">Iniciar sesi&oacute;n</h3>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+<form @onsubmit="OnSubmit" @onsubmit:preventDefault>
+    <div class="mb-3">
+        <label class="form-label">Correo</label>
+        <input type="email" class="form-control" @bind="correo" @bind:event="oninput" required />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Contrase&ntilde;a</label>
+        <input type="password" class="form-control" @bind="contrasenia" @bind:event="oninput" required />
+    </div>
+    <button type="submit" class="btn btn-primary w-100" disabled="@(loading)">
+        @(loading ? "Ingresando..." : "Ingresar")
+    </button>
+</form>
+
+@code {
+    string correo = string.Empty;
+    string contrasenia = string.Empty;
+    string? error;
+    bool loading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Auth.InitializeAsync();
+        if (Auth.IsAuthenticated)
+        {
+            Nav.NavigateTo("/");
+        }
+    }
+
+    async Task OnSubmit()
+    {
+        error = null;
+
+        if (string.IsNullOrWhiteSpace(correo) || string.IsNullOrWhiteSpace(contrasenia))
+        {
+            error = "Ingrese correo y contrase\u00f1a.";
+            return;
+        }
+
+        loading = true;
+        try
+        {
+            var (success, mensaje) = await Auth.LoginAsync(correo.Trim(), contrasenia);
+            if (success)
+            {
+                Nav.NavigateTo("/", true);
+            }
+            else
+            {
+                error = mensaje ?? "No fue posible iniciar sesi\u00f3n.";
+            }
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

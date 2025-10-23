@@ -1,23 +1,82 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthState Auth
+@inject NavigationManager Nav
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu/>
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+@if (!isReady)
+{
+    <div class="p-4">Cargando...</div>
+}
+else if (!Auth.IsAuthenticated)
+{
+    <div class="p-4">Redirigiendo al inicio de sesi&oacute;n...</div>
+}
+else
+{
+    <div class="page">
+        <div class="sidebar">
+            <NavMenu/>
         </div>
 
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
+        <main>
+            <div class="top-row px-4">
+                <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+            </div>
+
+            <article class="content px-4">
+                @Body
+            </article>
+        </main>
+    </div>
+}
 
 <div id="blazor-error-ui">
     An unhandled error has occurred.
     <a href="" class="reload">Reload</a>
-    <a class="dismiss">🗙</a>
+    <a class="dismiss">??</a>
 </div>
+
+@code {
+    bool isReady;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.AuthenticationStateChanged += HandleAuthChanged;
+        await Auth.InitializeAsync();
+        isReady = true;
+
+        if (!Auth.IsAuthenticated && !IsLoginRoute(Nav.Uri))
+        {
+            Nav.NavigateTo("/login", true);
+        }
+    }
+
+    void HandleAuthChanged()
+    {
+        InvokeAsync(() =>
+        {
+            if (!Auth.IsAuthenticated && !IsLoginRoute(Nav.Uri))
+            {
+                Nav.NavigateTo("/login", true);
+            }
+            else if (Auth.IsAuthenticated && IsLoginRoute(Nav.Uri))
+            {
+                Nav.NavigateTo("/", true);
+            }
+
+            StateHasChanged();
+            return Task.CompletedTask;
+        });
+    }
+
+    static bool IsLoginRoute(string uri)
+    {
+        var path = new Uri(uri).AbsolutePath;
+        return string.Equals(path, "/login", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void Dispose()
+    {
+        Auth.AuthenticationStateChanged -= HandleAuthChanged;
+    }
+}
