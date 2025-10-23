@@ -1,5 +1,7 @@
+using System;
 using System.Net;
 using System.Net.Http.Headers;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace FRONT_BD.Services;
 
@@ -12,11 +14,23 @@ public sealed class AuthTokenHandler(AuthState authState) : DelegatingHandler
         var token = _authState.Token;
         if (!string.IsNullOrWhiteSpace(token))
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Headers.Remove("Authorization");
+            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {token}");
+
+            if (request.RequestUri is not null && !string.IsNullOrWhiteSpace(request.RequestUri.ToString()))
+            {
+                var uriString = request.RequestUri.ToString();
+                var pathValue = request.RequestUri.AbsolutePath ?? string.Empty;
+                if (!uriString.Contains("auth_token=") && !pathValue.StartsWith("/auth", StringComparison.OrdinalIgnoreCase))
+                {
+                    var newUri = new Uri(QueryHelpers.AddQueryString(uriString, "auth_token", token));
+                    request.RequestUri = newUri;
+                }
+            }
         }
         else
         {
-            request.Headers.Authorization = null;
+            request.Headers.Remove("Authorization");
         }
 
         var response = await base.SendAsync(request, cancellationToken);

@@ -8,7 +8,7 @@ builder.Services.AddScoped<AuthState>();
 builder.Services.AddTransient<AuthTokenHandler>();
 builder.Services.AddHttpClient("backend", client =>
 {
-    client.BaseAddress = new System.Uri(
+    client.BaseAddress = new Uri(
         builder.Configuration["Backend:BaseUrl"] ?? "http://127.0.0.1:5000"
     );
 }).AddHttpMessageHandler<AuthTokenHandler>();

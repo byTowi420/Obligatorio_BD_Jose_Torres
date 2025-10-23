@@ -1,24 +1,31 @@
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.JSInterop;
 
 namespace FRONT_BD.Services;
 
 public sealed class AuthState
 {
     private readonly IHttpClientFactory _httpFactory;
+    private readonly IJSRuntime _js;
     private bool _initialized;
+    private bool _sessionLoaded;
     private bool _isAuthenticated;
     private string? _email;
     private string? _token;
 
-    public AuthState(IHttpClientFactory httpFactory)
+    private const string TokenStorageKey = "reservas.auth.token";
+    private const string EmailStorageKey = "reservas.auth.email";
+
+    public AuthState(IHttpClientFactory httpFactory, IJSRuntime js)
     {
         _httpFactory = httpFactory;
+        _js = js;
     }
 
     public bool IsAuthenticated => _isAuthenticated;
     public string? Email => _email;
     public string? Token => _token;
+    public bool SessionLoaded => _sessionLoaded;
 
     public event Action? AuthenticationStateChanged;
 
@@ -28,11 +35,17 @@ public sealed class AuthState
             return;
 
         _initialized = true;
-        await RefreshAsync();
+        await RefreshFromStorageAsync();
     }
 
     public async Task RefreshAsync()
     {
+        if (string.IsNullOrWhiteSpace(_token))
+        {
+            UpdateState(false, null, null, persist: true);
+            return;
+        }
+
         try
         {
             var client = _httpFactory.CreateClient("backend");
@@ -43,39 +56,50 @@ public sealed class AuthState
                 var payload = await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>();
                 if (payload?.ok == true && payload.data is not null)
                 {
-                    SetState(true, payload.data.email, _token);
+                    UpdateState(true, payload.data.email, _token, persist: true);
+                    _sessionLoaded = true;
                     return;
                 }
             }
-
-            SetState(false, null, null);
         }
         catch
         {
-            SetState(false, null, null);
+            // Ignorar errores de red
         }
+
+        UpdateState(false, null, null, persist: true);
+        _sessionLoaded = true;
     }
 
     public async Task<(bool Success, string? Error)> LoginAsync(string email, string password)
     {
         var client = _httpFactory.CreateClient("backend");
-        var response = await client.PostAsJsonAsync("/auth/login", new
+        try
         {
-            correo = email,
-            contrasenia = password
-        });
+            var response = await client.PostAsJsonAsync("/auth/login", new
+            {
+                correo = email,
+                contrasenia = password
+            });
 
-        var payload = await response.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>();
+            var payload = await response.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>();
+            if (response.IsSuccessStatusCode && payload?.ok == true && payload.data is not null)
+            {
+                UpdateState(true, payload.data.email, payload.data.token, persist: true);
+                await RefreshAsync();
+                _sessionLoaded = true;
+                return (true, null);
+            }
 
-        if (response.IsSuccessStatusCode && payload?.ok == true && payload.data is not null)
-        {
-            SetState(true, payload.data.email, payload.data.token);
-            return (true, null);
+            var error = payload?.error ?? "Credenciales inválidas.";
+            UpdateState(false, null, null, persist: true);
+            return (false, error);
         }
-
-        var error = payload?.error ?? "Credenciales inv\u00e1lidas.";
-        SetState(false, null, null);
-        return (false, error);
+        catch (Exception ex)
+        {
+            UpdateState(false, null, null, persist: true);
+            return (false, ex.Message);
+        }
     }
 
     public async Task LogoutAsync()
@@ -87,30 +111,93 @@ public sealed class AuthState
         }
         catch
         {
-            // Ignorar errores al cerrar sesi\u00f3n
+            // Ignorar errores de red
         }
         finally
         {
-            SetState(false, null, null);
+            UpdateState(false, null, null, persist: true);
+            _sessionLoaded = true;
         }
     }
 
     internal void MarkUnauthorized()
     {
-        SetState(false, null, null);
+        UpdateState(false, null, null, persist: true);
+        _sessionLoaded = true;
     }
 
-    private void SetState(bool isAuthenticated, string? email, string? token)
+
+    public async Task EnsureSessionRestoredAsync()
+    {
+        if (_sessionLoaded)
+            return;
+
+        await RefreshFromStorageAsync();
+        if (!string.IsNullOrWhiteSpace(_token))
+        {
+            await RefreshAsync();
+        }
+        else
+        {
+            UpdateState(false, null, null, persist: false);
+            _sessionLoaded = true;
+        }
+    }
+
+    private void UpdateState(bool isAuthenticated, string? email, string? token, bool persist)
     {
         var changed = _isAuthenticated != isAuthenticated || _email != email || _token != token;
-
         _isAuthenticated = isAuthenticated;
         _email = email;
         _token = token;
 
+        if (persist)
+        {
+            _ = PersistSessionAsync();
+        }
+
         if (changed)
         {
             AuthenticationStateChanged?.Invoke();
+        }
+    }
+
+    private async Task RefreshFromStorageAsync()
+    {
+        try
+        {
+            var token = await _js.InvokeAsync<string?>("localStorage.getItem", TokenStorageKey);
+            var email = await _js.InvokeAsync<string?>("localStorage.getItem", EmailStorageKey);
+
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                UpdateState(true, string.IsNullOrWhiteSpace(email) ? null : email, token, persist: false);
+            }
+        }
+        catch
+        {
+            // Ignorar fallos de acceso a storage (ej. prerender)
+        }
+    }
+
+    private async Task PersistSessionAsync()
+    {
+        try
+        {
+            if (_isAuthenticated && !string.IsNullOrWhiteSpace(_token))
+            {
+                await _js.InvokeVoidAsync("localStorage.setItem", TokenStorageKey, _token);
+                await _js.InvokeVoidAsync("localStorage.setItem", EmailStorageKey, _email ?? string.Empty);
+            }
+            else
+            {
+                await _js.InvokeVoidAsync("localStorage.removeItem", TokenStorageKey);
+                await _js.InvokeVoidAsync("localStorage.removeItem", EmailStorageKey);
+            }
+        }
+        catch
+        {
+            // Ignorar fallos de persistencia
         }
     }
 

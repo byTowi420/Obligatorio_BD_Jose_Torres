@@ -4,7 +4,7 @@
 
 <h3>Porcentaje de Ocupación por Edificio</h3>
 
-<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault">
+<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
         <label class="form-label">Desde</label>
         <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="desde" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
@@ -40,7 +40,7 @@ else
         {
             <tr>
                 <td>@t.edificio</td>
-                <td>@t.porcentaje_ocupacion</td>
+                <td>@(t.porcentaje_ocupacion?.ToString("0.00") ?? "-")</td>
             </tr>
         }
         </tbody>
@@ -48,7 +48,7 @@ else
 }
 
 @code {
-    public record EdificioDTO(string edificio, decimal porcentaje_ocupacion);
+    public record EdificioDTO(string edificio, decimal? porcentaje_ocupacion);
 
     public class ApiResp<T>
     {
@@ -77,7 +77,7 @@ else
                 ordenados = sort.Column switch
                 {
                     nameof(EdificioDTO.edificio) => sort.Asc ? datos.OrderBy(d => d.edificio) : datos.OrderByDescending(d => d.edificio),
-                    nameof(EdificioDTO.porcentaje_ocupacion) => sort.Asc ? datos.OrderBy(d => d.porcentaje_ocupacion) : datos.OrderByDescending(d => d.porcentaje_ocupacion),
+                    nameof(EdificioDTO.porcentaje_ocupacion) => sort.Asc ? datos.OrderBy(d => d.porcentaje_ocupacion ?? decimal.Zero) : datos.OrderByDescending(d => d.porcentaje_ocupacion ?? decimal.Zero),
                     _ => datos
                 };
             }

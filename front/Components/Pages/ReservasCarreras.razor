@@ -4,7 +4,7 @@
 
 <h3>Reservas por Carrera y Facultad</h3>
 
-<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault>
+<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
         <label class="form-label">Nombre Programa</label>
         <input type="text" class="form-control" @bind="nombrePrograma" @bind:event="oninput" placeholder="Opcional" />

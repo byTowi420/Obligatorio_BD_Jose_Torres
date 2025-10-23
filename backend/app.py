@@ -1,7 +1,10 @@
 # app.py
 from flask import Flask, jsonify, request, g    # Flask para rutas y JSON
 from datetime import datetime, timedelta
-import secrets
+import base64
+import hashlib
+import hmac
+import os
 from Queries import (
     query_top_salas_reservadas, crear_reserva, query_turnos_demandados,
     query_promedio_participantes_salas, query_historial_reservas_participante,
@@ -33,9 +36,34 @@ from ABM_Queries import (
 
 app = Flask(__name__)                         # Creo la app web
 
-TOKEN_TTL = timedelta(hours=8)
-_active_tokens: dict[str, dict[str, datetime | str]] = {}
-_PUBLIC_PATHS = {"/auth/login"}
+TOKEN_TTL = timedelta(hours=12)
+TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-secret-key").encode("utf-8")
+_PUBLIC_PATHS = {"/auth/login", "/auth/logout"}
+
+
+def _generate_token(email: str) -> str:
+    expires_at = datetime.utcnow() + TOKEN_TTL
+    exp_ts = int(expires_at.timestamp())
+    payload = f"{email}|{exp_ts}"
+    signature = hmac.new(TOKEN_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    token_raw = f"{payload}|{signature}"
+    return base64.urlsafe_b64encode(token_raw.encode("utf-8")).decode("utf-8")
+
+
+def _parse_token(token: str) -> tuple[str | None, datetime | None]:
+    try:
+        decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
+        email, exp_str, signature = decoded.split("|")
+        payload = f"{email}|{exp_str}"
+        expected_sig = hmac.new(TOKEN_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected_sig):
+            return None, None
+        expires_at = datetime.fromtimestamp(int(exp_str))
+        if datetime.utcnow() > expires_at:
+            return None, None
+        return email, expires_at
+    except Exception:
+        return None, None
 
 
 def _normalize_path(path: str) -> str:
@@ -72,19 +100,20 @@ def require_auth():
         return
 
     token = _extract_token()
-    if not token or token not in _active_tokens:
+    if not token:
+        token = request.cookies.get("AUTH_TOKEN")
+    if not token:
+        token = request.args.get("auth_token") or request.args.get("token")
+    if not token:
+        print(f"[AUTH] Missing token for {request.method} {request.path}")
         return _unauthorized("No autorizado.")
 
-    session_info = _active_tokens[token]
-    expires_at = session_info["expires_at"]
-    assert isinstance(expires_at, datetime)
-    if expires_at < datetime.utcnow():
-        del _active_tokens[token]
-        return _unauthorized("La sesión expiró. Inicie sesión nuevamente.")
+    email, expires_at = _parse_token(token)
+    if not email or not expires_at:
+        print(f"[AUTH] Invalid token for {request.method} {request.path}")
+        return _unauthorized("No autorizado.")
 
-    # Refrescar vigencia
-    session_info["expires_at"] = datetime.utcnow() + TOKEN_TTL
-    g.current_user = session_info["email"]
+    g.current_user = email
 
 
 @app.post("/auth/login")
@@ -105,18 +134,24 @@ def auth_login():
     if not row or row.get("contrasenia") != contrasenia:
         return _unauthorized("Credenciales inv\u00e1lidas.")
 
-    token = secrets.token_hex(32)
-    _active_tokens[token] = {
-        "email": correo,
-        "expires_at": datetime.utcnow() + TOKEN_TTL
-    }
-
-    return {
+    token = _generate_token(correo)
+    resp_body = {
         "ok": True,
         "error": None,
         "data": {"token": token, "email": correo},
         "meta": None
-    }, 200
+    }
+    response = jsonify(resp_body)
+    response.set_cookie(
+        "AUTH_TOKEN",
+        token,
+        httponly=True,
+        samesite="Lax",
+        secure=request.is_secure,
+        path="/",
+        max_age=int(TOKEN_TTL.total_seconds())
+    )
+    return response, 200
 
 
 @app.get("/auth/me")
@@ -134,15 +169,15 @@ def auth_me():
 
 @app.post("/auth/logout")
 def auth_logout():
-    token = _extract_token()
-    if token and token in _active_tokens:
-        del _active_tokens[token]
-    return {
+    resp_body = {
         "ok": True,
         "error": None,
         "data": None,
         "meta": None
-    }, 200
+    }
+    response = jsonify(resp_body)
+    response.set_cookie("AUTH_TOKEN", "", expires=0, max_age=0, path="/", samesite="Lax", httponly=True, secure=request.is_secure)
+    return response, 200
 
 # 1 Salas más resevadas
 @app.get("/Salas/top")               # Ruta GET /salas/top-reservas

@@ -40,7 +40,6 @@ C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programaci
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.AssemblyInfo.cs
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.csproj.CoreCompileInputs.cache
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.MvcApplicationPartsAssemblyInfo.cache
-C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.sourcelink.json
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.build.json
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.development.json
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets\msbuild.FRONT_BD.Microsoft.AspNetCore.StaticWebAssets.props
@@ -73,7 +72,6 @@ C:\Users\lejua\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion
 C:\Users\lejua\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.AssemblyInfo.cs
 C:\Users\lejua\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.csproj.CoreCompileInputs.cache
 C:\Users\lejua\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.MvcApplicationPartsAssemblyInfo.cache
-C:\Users\lejua\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.sourcelink.json
 C:\Users\lejua\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\rjimswa.dswa.cache.json
 C:\Users\lejua\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\rjsmrazor.dswa.cache.json
 C:\Users\lejua\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\rjsmcshtml.dswa.cache.json
@@ -96,7 +94,6 @@ C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programaci
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.AssemblyInfo.cs
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.csproj.CoreCompileInputs.cache
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.MvcApplicationPartsAssemblyInfo.cache
-C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.sourcelink.json
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\bin\Debug\net8.0\appsettings.Development.json
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\bin\Debug\net8.0\appsettings.json
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\bin\Debug\net8.0\FRONT_BD.staticwebassets.runtime.json

@@ -4,7 +4,7 @@
 
 <h3>ABM Sanciones</h3>
 
-<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault>
+<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
         <label class="form-label">CI Participante</label>
         <input type="text" class="form-control" @bind="ciParticipanteFiltro" @bind:event="oninput" placeholder="Opcional" />
@@ -328,9 +328,11 @@ else
         mostrarModal = true;
     }
 
-    void CerrarModal()
+    async Task CerrarModal()
     {
         mostrarModal = false;
+        errorModal = null;
+        await InvokeAsync(StateHasChanged);
     }
 
     async Task GuardarSancion()
@@ -375,7 +377,8 @@ else
                     fecha_inicio_new = formSancion.fecha_inicio.Value.ToString("yyyy-MM-dd"),
                     fecha_fin_new = formSancion.fecha_fin.Value.ToString("yyyy-MM-dd")
                 };
-                resp = await http.PutAsJsonAsync("/Sanciones/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
+                var response = await http.PutAsJsonAsync("/Sanciones/ABM", body);
+                resp = await response.Content.ReadFromJsonAsync<ApiResp<object>>();
             }
             else
             {
@@ -385,12 +388,13 @@ else
                     fecha_inicio = formSancion.fecha_inicio.Value.ToString("yyyy-MM-dd"),
                     fecha_fin = formSancion.fecha_fin.Value.ToString("yyyy-MM-dd")
                 };
-                resp = await http.PostAsJsonAsync("/Sanciones/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
+                var response = await http.PostAsJsonAsync("/Sanciones/ABM", body);
+                resp = await response.Content.ReadFromJsonAsync<ApiResp<object>>();
             }
 
             if (resp?.ok == true)
             {
-                CerrarModal();
+                await CerrarModal();
                 await CargarSancionesAsync();
             }
             else

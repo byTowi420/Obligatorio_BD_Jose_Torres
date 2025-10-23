@@ -10,7 +10,7 @@
     <div class="alert alert-danger">@error</div>
 }
 
-<form @onsubmit="OnSubmit" @onsubmit:preventDefault>
+<form @onsubmit="OnSubmit" @onsubmit:preventDefault="true">
     <div class="mb-3">
         <label class="form-label">Correo</label>
         <input type="email" class="form-control" @bind="correo" @bind:event="oninput" required />
@@ -55,7 +55,7 @@
             var (success, mensaje) = await Auth.LoginAsync(correo.Trim(), contrasenia);
             if (success)
             {
-                Nav.NavigateTo("/", true);
+                Nav.NavigateTo("/");
             }
             else
             {

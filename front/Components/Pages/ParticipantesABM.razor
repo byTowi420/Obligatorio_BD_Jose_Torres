@@ -4,7 +4,7 @@
 
 <h3>ABM Participantes</h3>
 
-<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault>
+<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
         <label class="form-label">Nombre</label>
         <input type="text" class="form-control" @bind="nombreFiltro" @bind:event="oninput" placeholder="Opcional" />
@@ -306,9 +306,11 @@ else
         }
     }
 
-    void CerrarModal()
+    async Task CerrarModal()
     {
         mostrarModal = false;
+        errorModal = null;
+        await InvokeAsync(StateHasChanged);
     }
 
     async Task GuardarParticipante()
@@ -349,14 +351,15 @@ else
             };
 
             ApiResp<object>? resp;
-            if (esEdicion)
-                resp = await http.PutAsJsonAsync("/Participantes/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
-            else
-                resp = await http.PostAsJsonAsync("/Participantes/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
+            var response = esEdicion
+                ? await http.PutAsJsonAsync("/Participantes/ABM", body)
+                : await http.PostAsJsonAsync("/Participantes/ABM", body);
+
+            resp = await response.Content.ReadFromJsonAsync<ApiResp<object>>();
 
             if (resp?.ok == true)
             {
-                CerrarModal();
+                await CerrarModal();
                 await CargarParticipantesAsync();
             }
             else

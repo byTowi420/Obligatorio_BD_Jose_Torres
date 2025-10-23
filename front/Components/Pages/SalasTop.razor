@@ -4,7 +4,7 @@
 
 <h3>Salas más reservadas</h3>
 
-<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault>
+<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
         <label class="form-label">Nombre Sala</label>
         <input type="text" class="form-control" @bind="nombreSala" @bind:event="oninput" placeholder="Opcional" />

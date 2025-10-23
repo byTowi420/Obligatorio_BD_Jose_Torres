@@ -1,15 +1,9 @@
 @implements IDisposable
 @inject NavigationManager Nav
-@inject AuthState Auth
 
-<div class="top-row px-4 align-items-center">
+<div class="top-row px-4">
     <a class="navbar-brand" href="">Reservas Salas UCU</a>
     <input type="checkbox" class="navbar-toggler" />
-    @if (Auth.IsAuthenticated)
-    {
-        <span class="ms-auto me-3 text-muted small">@Auth.Email</span>
-        <button type="button" class="btn btn-sm btn-outline-light" @onclick="CerrarSesion">Cerrar sesi&oacute;n</button>
-    }
 </div>
 
 <div class="nav-scrollable">
@@ -166,8 +160,6 @@
     bool openParticipantes;
     bool openSanciones;
 
-    bool disposed;
-
     void ToggleReservas()      { openReservas = !openReservas; if (openReservas) { openSalas = openParticipantes = openSanciones = false; } }
     void ToggleSalas()         { openSalas = !openSalas; if (openSalas) { openReservas = openParticipantes = openSanciones = false; } }
     void ToggleParticipantes() { openParticipantes = !openParticipantes; if (openParticipantes) { openReservas = openSalas = openSanciones = false; } }
@@ -177,7 +169,6 @@
     {
         UpdateOpenGroup(Nav.Uri);
         Nav.LocationChanged += OnLocChanged;
-        Auth.AuthenticationStateChanged += OnAuthChanged;
     }
 
     void OnLocChanged(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
@@ -201,24 +192,8 @@
         { openSanciones = true; openReservas = openSalas = openParticipantes = false; }
     }
 
-    void OnAuthChanged()
-    {
-        InvokeAsync(StateHasChanged);
-    }
-
-    async Task CerrarSesion()
-    {
-        if (!Auth.IsAuthenticated || disposed)
-            return;
-
-        await Auth.LogoutAsync();
-    }
-
     public void Dispose()
     {
-        if (disposed) return;
-        disposed = true;
         Nav.LocationChanged -= OnLocChanged;
-        Auth.AuthenticationStateChanged -= OnAuthChanged;
     }
 }

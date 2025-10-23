@@ -5,7 +5,7 @@
 <h3>Administrar Salas</h3>
 
 <div class="d-flex justify-content-between align-items-start mb-3">
-    <form class="row g-2" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault>
+    <form class="row g-2" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
         <div class="col-auto">
             <label class="form-label">Nombre Sala</label>
             <input type="text" class="form-control" @bind="filtroNombreSala" @bind:event="oninput" placeholder="Opcional" />
@@ -330,10 +330,11 @@ else
         mostrarModal = true;
     }
 
-    void CerrarModal()
+    async Task CerrarModal()
     {
         mostrarModal = false;
         errorModal = null;
+        await InvokeAsync(StateHasChanged);
     }
 
     async Task GuardarSala()
@@ -375,7 +376,7 @@ else
 
                 if (result?.ok == true)
                 {
-                    CerrarModal();
+                    await CerrarModal();
                     await CargarSalas();
                 }
                 else
@@ -395,7 +396,7 @@ else
 
                 if (result?.ok == true)
                 {
-                    CerrarModal();
+                    await CerrarModal();
                     await CargarSalas();
                 }
                 else

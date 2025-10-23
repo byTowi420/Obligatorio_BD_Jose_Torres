@@ -4,7 +4,7 @@
 
 <h3>ABM Reservas</h3>
 
-<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault>
+<form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
         <label class="form-label">Nombre Sala</label>
         <input type="text" class="form-control" @bind="nombreSalaFiltro" @bind:event="oninput" placeholder="Opcional" />
@@ -748,15 +748,19 @@ else
         await CargarParticipantesDisponiblesAsync(reserva.id_reserva);
     }
 
-    void CerrarModal()
+    async Task CerrarModal()
     {
         mostrarModal = false;
+        errorModal = null;
+        await InvokeAsync(StateHasChanged);
     }
 
-    void CerrarModalParticipantes()
+    async Task CerrarModalParticipantes()
     {
         mostrarModalParticipantes = false;
+        errorModalParticipantes = null;
         reservaSeleccionada = null;
+        await InvokeAsync(StateHasChanged);
     }
 
     async Task GuardarReserva()
@@ -812,14 +816,15 @@ else
             };
 
             ApiResp<object>? resp;
-            if (esEdicion)
-                resp = await http.PutAsJsonAsync("/Reservas/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
-            else
-                resp = await http.PostAsJsonAsync("/Reservas/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
+            var response = esEdicion
+                ? await http.PutAsJsonAsync("/Reservas/ABM", body)
+                : await http.PostAsJsonAsync("/Reservas/ABM", body);
+
+            resp = await response.Content.ReadFromJsonAsync<ApiResp<object>>();
 
             if (resp?.ok == true)
             {
-                CerrarModal();
+                await CerrarModal();
                 await CargarReservasAsync();
             }
             else

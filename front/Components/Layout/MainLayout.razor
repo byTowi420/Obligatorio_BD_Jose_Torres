@@ -7,11 +7,7 @@
 {
     <div class="p-4">Cargando...</div>
 }
-else if (!Auth.IsAuthenticated)
-{
-    <div class="p-4">Redirigiendo al inicio de sesi&oacute;n...</div>
-}
-else
+else if (Auth.IsAuthenticated)
 {
     <div class="page">
         <div class="sidebar">
@@ -19,8 +15,14 @@ else
         </div>
 
         <main>
-            <div class="top-row px-4">
-                <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+            <div class="top-row px-4 d-flex justify-content-end align-items-center gap-2">
+                @if (Auth.IsAuthenticated)
+                {
+                    <span class="text-muted small">@(!string.IsNullOrWhiteSpace(Auth.Email) ? Auth.Email : "Sesión iniciada")</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CerrarSesion" disabled="@loggingOut">
+                        @(loggingOut ? "Cerrando..." : "Cerrar sesión")
+                    </button>
+                }
             </div>
 
             <article class="content px-4">
@@ -28,6 +30,10 @@ else
             </article>
         </main>
     </div>
+}
+else
+{
+    <div class="p-4">Redirigiendo al inicio de sesión...</div>
 }
 
 <div id="blazor-error-ui">
@@ -38,6 +44,7 @@ else
 
 @code {
     bool isReady;
+    bool loggingOut;
 
     protected override async Task OnInitializedAsync()
     {
@@ -45,9 +52,9 @@ else
         await Auth.InitializeAsync();
         isReady = true;
 
-        if (!Auth.IsAuthenticated && !IsLoginRoute(Nav.Uri))
+        if (Auth.SessionLoaded && !Auth.IsAuthenticated)
         {
-            Nav.NavigateTo("/login", true);
+            NavigateIfDifferent("/login");
         }
     }
 
@@ -55,13 +62,13 @@ else
     {
         InvokeAsync(() =>
         {
-            if (!Auth.IsAuthenticated && !IsLoginRoute(Nav.Uri))
+            if (!Auth.IsAuthenticated)
             {
-                Nav.NavigateTo("/login", true);
+                NavigateIfDifferent("/login");
             }
-            else if (Auth.IsAuthenticated && IsLoginRoute(Nav.Uri))
+            else if (IsLoginRoute(Nav.Uri))
             {
-                Nav.NavigateTo("/", true);
+                NavigateIfDifferent("/");
             }
 
             StateHasChanged();
@@ -73,6 +80,49 @@ else
     {
         var path = new Uri(uri).AbsolutePath;
         return string.Equals(path, "/login", StringComparison.OrdinalIgnoreCase);
+    }
+
+    void NavigateIfDifferent(string target)
+    {
+        var currentPath = new Uri(Nav.Uri).AbsolutePath;
+        if (!string.Equals(currentPath, target, StringComparison.OrdinalIgnoreCase))
+        {
+            Nav.NavigateTo(target);
+        }
+    }
+
+    async Task CerrarSesion()
+    {
+        if (loggingOut)
+            return;
+
+        loggingOut = true;
+        StateHasChanged();
+
+        try
+        {
+            await Auth.LogoutAsync();
+            NavigateIfDifferent("/login");
+        }
+        finally
+        {
+            loggingOut = false;
+            StateHasChanged();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Auth.EnsureSessionRestoredAsync();
+            if (Auth.SessionLoaded && !Auth.IsAuthenticated)
+            {
+                NavigateIfDifferent("/login");
+            }
+
+            StateHasChanged();
+        }
     }
 
     public void Dispose()

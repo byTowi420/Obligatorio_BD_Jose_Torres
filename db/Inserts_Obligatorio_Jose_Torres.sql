@@ -95,7 +95,7 @@ DELETE FROM participante_programa_academico;
 DELETE FROM participante;
 DELETE FROM login;
 INSERT INTO login (correo, contrasenia) VALUES
-                                            ('diego.acosta0@ucu.edu.uy', 'hash_diego_00'),
+                                            ('admin@ucu.edu.uy', 'admin'),
                                             ('santiago.suárez1@ucu.edu.uy', 'hash_santiago_01'),
                                             ('gonzalo.peralta2@ucu.edu.uy', 'hash_gonzalo_02'),
                                             ('noelia.ruiz3@ucu.edu.uy', 'hash_noelia_03'),
