@@ -137,9 +137,9 @@ else
                         <label class="form-label">Nombre Sala *</label>
                         <select class="form-select" @bind="formReserva.nombre_sala" @bind:after="OnNombreSalaChanged" disabled="@(loadingSalas || string.IsNullOrWhiteSpace(formReserva.edificio))">
                             <option value="">-- Seleccione --</option>
-                            @foreach (var nombreSala in NombresSalasFiltrados)
+                            @foreach (var sala in SalasFiltradas)
                             {
-                                <option value="@nombreSala">@nombreSala</option>
+                                <option value="@sala.nombre_sala">@sala.nombre_sala (@sala.tipo_sala)</option>
                             }
                         </select>
                     </div>
@@ -257,7 +257,16 @@ else
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title">Participantes - Reserva #@reservaSeleccionada?.id_reserva</h5>
+                    @{
+                        var tipoSalaModal = GetTipoSalaReservaSeleccionadaRaw();
+                    }
+                    <h5 class="modal-title">
+                        Participantes - Reserva #@reservaSeleccionada?.id_reserva
+                        @if (reservaSeleccionada is not null)
+                        {
+                            <span class="badge bg-secondary ms-2">Tipo: @tipoSalaModal.ToUpperInvariant()</span>
+                        }
+                    </h5>
                     <button type="button" class="btn-close" @onclick="CerrarModalParticipantes"></button>
                 </div>
                 <div class="modal-body">
@@ -266,30 +275,36 @@ else
                         <div class="alert alert-danger">@errorModalParticipantes</div>
                     }
 
-                    <div class="mb-3">
-                        <h6>Agregar Participante</h6>
-                        <div class="row g-2 mb-2">
-                            <div class="col-auto">
-                                <input type="text" class="form-control" @bind="busquedaParticipante" @bind:event="oninput" placeholder="Buscar por nombre o apellido..." style="width: 300px;" />
-                            </div>
-                        </div>
-                        <div class="row g-2">
-                            <div class="col-auto">
-                                <select class="form-select" @bind="ciParticipanteAAgregar" disabled="@(loadingParticipantesDisponibles)" style="width: 350px;">
-                                    <option value="">-- Seleccione --</option>
-                                    @foreach (var p in ParticipantesFiltrados)
-                                    {
-                                        if (p.sancionado)
-                                        {
-                                            <option value="@p.ci" disabled style="color: #999;">@p.nombre @p.apellido (@p.ci) - Suspendido</option>
-                                        }
-                                        else
-                                        {
-                                            <option value="@p.ci">@p.nombre @p.apellido (@p.ci)</option>
-                                        }
-                                    }
-                                </select>
-                            </div>
+                      <div class="mb-3">
+                          <h6>Agregar Participante</h6>
+                          <p class="text-muted small mb-2">Tipo de sala: @GetTipoSalaReservaSeleccionadaRaw().ToUpperInvariant()</p>
+                          <div class="row g-2 mb-2">
+                              <div class="col-auto">
+                                  <input type="text" class="form-control" @bind="busquedaParticipante" @bind:event="oninput" placeholder="Buscar por nombre o apellido..." style="width: 300px;" />
+                              </div>
+                          </div>
+                          <div class="row g-2">
+                              <div class="col-auto">
+                                  <select class="form-select" @bind="ciParticipanteAAgregar" disabled="@(loadingParticipantesDisponibles)" style="width: 350px;">
+                                      <option value="">-- Seleccione --</option>
+                                      @foreach (var p in ParticipantesFiltrados)
+                                      {
+                                          var restriccion = GetParticipanteRestriccionLabel(p);
+                                          if (!string.IsNullOrEmpty(restriccion))
+                                          {
+                                              <option value="@p.ci" disabled style="color: #999;">
+                                                  @p.nombre @p.apellido (@p.ci) - @restriccion
+                                              </option>
+                                          }
+                                          else
+                                          {
+                                              <option value="@p.ci">
+                                                  @p.nombre @p.apellido (@p.ci)
+                                              </option>
+                                          }
+                                      }
+                                  </select>
+                              </div>
                             <div class="col-auto">
                                 <button class="btn btn-success" @onclick="AgregarParticipante" disabled="@(agregandoParticipante)">
                                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-plus" viewBox="0 0 16 16">
@@ -361,7 +376,7 @@ else
     public record SalaDTO(string nombre_sala, string edificio, int capacidad, string tipo_sala);
     public record TurnoDTO(int id_turno, string hora_inicio, string hora_fin, bool reservado);
     public record ParticipanteDTO(string ci, string nombre, string apellido, string email, bool asistencia);
-    public record ParticipanteDisponibleDTO(string ci, string nombre, string apellido, string email, bool sancionado);
+    public record ParticipanteDisponibleDTO(string ci, string nombre, string apellido, string email, bool sancionado, string? tipo_sala_admite);
 
     public class ApiResp<T>
     {
@@ -428,9 +443,69 @@ else
 
     List<string> EdificiosFiltrados => salas.Select(s => s.edificio).Distinct().OrderBy(e => e).ToList();
 
-    List<string> NombresSalasFiltrados => string.IsNullOrWhiteSpace(formReserva.edificio)
-        ? new List<string>()
-        : salas.Where(s => s.edificio == formReserva.edificio).Select(s => s.nombre_sala).Distinct().OrderBy(n => n).ToList();
+    List<SalaDTO> SalasFiltradas => string.IsNullOrWhiteSpace(formReserva.edificio)
+        ? new List<SalaDTO>()
+        : salas
+            .Where(s => s.edificio == formReserva.edificio)
+            .GroupBy(s => s.nombre_sala)
+            .Select(g => g.First())
+            .OrderBy(s => s.nombre_sala)
+            .ToList();
+
+    SalaDTO? SalaSeleccionada => string.IsNullOrWhiteSpace(formReserva.edificio) || string.IsNullOrWhiteSpace(formReserva.nombre_sala)
+        ? null
+        : salas.FirstOrDefault(s => s.edificio == formReserva.edificio && s.nombre_sala == formReserva.nombre_sala);
+
+    string GetTipoSalaReservaSeleccionadaRaw()
+    {
+        if (reservaSeleccionada is not null)
+        {
+            var sala = salas.FirstOrDefault(s => s.edificio == reservaSeleccionada.edificio && s.nombre_sala == reservaSeleccionada.nombre_sala);
+            if (!string.IsNullOrWhiteSpace(sala?.tipo_sala))
+                return sala!.tipo_sala;
+        }
+
+        var salaFormulario = SalaSeleccionada;
+        if (!string.IsNullOrWhiteSpace(salaFormulario?.tipo_sala))
+            return salaFormulario!.tipo_sala;
+
+        return "libre";
+    }
+
+    string GetTipoSalaAdmite(ParticipanteDisponibleDTO participante)
+        => string.IsNullOrWhiteSpace(participante.tipo_sala_admite) ? "libre" : participante.tipo_sala_admite!;
+
+    string? GetParticipanteRestriccionLabel(ParticipanteDisponibleDTO participante)
+    {
+        if (participante.sancionado)
+            return "Suspendido";
+
+        var tipoReserva = GetTipoSalaReservaSeleccionadaRaw();
+        var tipoParticipante = GetTipoSalaAdmite(participante);
+
+        if (string.Equals(tipoReserva, "docente", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(tipoParticipante, "docente", StringComparison.OrdinalIgnoreCase) ? null : "Estudiante";
+        }
+
+        if (string.Equals(tipoReserva, "posgrado", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(tipoParticipante, "posgrado", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            if (string.Equals(tipoParticipante, "docente", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return "Grado";
+        }
+
+        return null;
+    }
+
+    bool EsParticipanteCompatibleConReserva(ParticipanteDisponibleDTO participante)
+    {
+        return string.IsNullOrEmpty(GetParticipanteRestriccionLabel(participante));
+    }
 
     List<TurnoDTO> TurnosDisponibles => turnosDisponibles;
 

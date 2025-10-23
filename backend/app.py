@@ -36,7 +36,38 @@ from ABM_Queries import (
 
 app = Flask(__name__)                         # Creo la app web
 
-TOKEN_TTL = timedelta(hours=12)
+
+def _load_token_ttl() -> timedelta:
+    """
+    Resolve token lifetime from environment variables.
+    Prefers seconds, then hours, then days. Defaults to ~10 years.
+    """
+    def _parse_positive(value: str) -> float | None:
+        try:
+            parsed = float(value)
+            return parsed if parsed > 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    for env_var, multiplier in (
+        ("TOKEN_TTL_SECONDS", 1),
+        ("TOKEN_TTL_MINUTES", 60),
+        ("TOKEN_TTL_HOURS", 3600),
+        ("TOKEN_TTL_DAYS", 86400),
+    ):
+        raw = os.environ.get(env_var)
+        if raw:
+            parsed = _parse_positive(raw)
+            if parsed is not None:
+                seconds = int(parsed * multiplier)
+                if seconds > 0:
+                    return timedelta(seconds=seconds)
+
+    # Default: effectively "no expiry unless server restarts" (~10 years)
+    return timedelta(days=3650)
+
+
+TOKEN_TTL = _load_token_ttl()
 TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-secret-key").encode("utf-8")
 _PUBLIC_PATHS = {"/auth/login", "/auth/logout"}
 

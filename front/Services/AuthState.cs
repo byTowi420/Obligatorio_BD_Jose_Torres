@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Microsoft.JSInterop;
 
@@ -43,31 +44,46 @@ public sealed class AuthState
         if (string.IsNullOrWhiteSpace(_token))
         {
             UpdateState(false, null, null, persist: true);
+            _sessionLoaded = true;
             return;
         }
 
+        HttpResponseMessage? response = null;
         try
         {
             var client = _httpFactory.CreateClient("backend");
-            var response = await client.GetAsync("/auth/me");
-
-            if (response.IsSuccessStatusCode)
-            {
-                var payload = await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>();
-                if (payload?.ok == true && payload.data is not null)
-                {
-                    UpdateState(true, payload.data.email, _token, persist: true);
-                    _sessionLoaded = true;
-                    return;
-                }
-            }
+            response = await client.GetAsync("/auth/me");
         }
         catch
         {
             // Ignorar errores de red
+            _sessionLoaded = true;
+            return;
         }
 
-        UpdateState(false, null, null, persist: true);
+        if (response is null)
+        {
+            _sessionLoaded = true;
+            return;
+        }
+
+        if (response.IsSuccessStatusCode)
+        {
+            var payload = await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>();
+            if (payload?.ok == true && payload.data is not null)
+            {
+                UpdateState(true, payload.data.email, _token, persist: true);
+            }
+
+            _sessionLoaded = true;
+            return;
+        }
+
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UpdateState(false, null, null, persist: true);
+        }
+
         _sessionLoaded = true;
     }
 

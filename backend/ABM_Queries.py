@@ -210,17 +210,34 @@ def query_actualizar_asistencia(id_reserva, ci_participante, asistencia):
 # Listar participantes disponibles (no en la reserva, incluye sancionados)
 def query_listar_participantes_disponibles(id_reserva):
     sql = """
-        SELECT p.ci, p.nombre, p.apellido, p.email,
+        SELECT p.ci,
+               p.nombre,
+               p.apellido,
+               p.email,
                CASE
                    WHEN EXISTS (
                        SELECT 1
                        FROM sancion_participante sp
                        WHERE sp.ci_participante = p.ci
-                       AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
                    ) THEN 1
                    ELSE 0
-               END AS sancionado
+               END AS sancionado,
+               CASE
+                   WHEN compat.es_docente = 1 THEN 'docente'
+                   WHEN compat.es_posgrado = 1 THEN 'posgrado'
+                   ELSE 'libre'
+               END AS tipo_sala_admite
         FROM participante p
+        LEFT JOIN (
+            SELECT
+                ppa.ci_participante,
+                MAX(CASE WHEN ppa.rol = 'docente' THEN 1 ELSE 0 END) AS es_docente,
+                MAX(CASE WHEN pa.tipo = 'posgrado' THEN 1 ELSE 0 END) AS es_posgrado
+            FROM participante_programa_academico ppa
+            JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
+            GROUP BY ppa.ci_participante
+        ) AS compat ON compat.ci_participante = p.ci
         WHERE p.ci NOT IN (
             SELECT rp.ci_participante
             FROM reserva_participante rp
