@@ -1,0 +1,1824 @@
+# app.py
+from flask import Flask, jsonify, request    # Flask para rutas y JSON
+from datetime import datetime
+from Queries import (
+    query_top_salas_reservadas, crear_reserva, query_turnos_demandados,
+    query_promedio_participantes_salas, query_historial_reservas_participante,
+    query_top_turnos_salas, query_reservas_carrera_facultad,
+    query_salas_porcentaje_ocupacion, query_reservas_asistencias_rol_tipo,
+    query_sanciones_rol_tipo, query_reservas_ratio_uso, query_participantes_top,
+    query_historial_sanciones_participante
+)
+from ABM_Queries import (
+    query_listar_salas, query_obtener_sala, query_crear_sala,
+    query_actualizar_sala, query_eliminar_sala, query_listar_edificios,
+    query_edificio_existe,
+    query_listar_reservas, query_obtener_reserva, query_crear_reserva_abm,
+    query_actualizar_reserva, query_eliminar_reserva, query_listar_turnos,
+    query_sala_existe, query_turno_existe, query_listar_participantes_reserva,
+    query_agregar_participante_reserva, query_eliminar_participante_reserva,
+    query_actualizar_asistencia, query_listar_participantes_disponibles,
+    query_listar_salas_disponibles,
+    query_listar_participantes_abm, query_obtener_participante, query_crear_participante,
+    query_actualizar_participante, query_eliminar_participante, query_login_existe,
+    query_listar_sanciones_abm, query_obtener_sancion, query_crear_sancion,
+    query_actualizar_sancion, query_eliminar_sancion, query_participante_existe,
+    query_listar_participantes_dropdown, query_participante_sancionado,
+    query_obtener_participantes_reserva, query_obtener_estado_reserva,
+    query_listar_turnos_disponibles
+)
+
+# ↑ Importo las funciones que hablan con la BD
+
+app = Flask(__name__)                         # Creo la app web
+
+# 1 Salas más resevadas
+@app.get("/Salas/top")               # Ruta GET /salas/top-reservas
+def get_top_salas_reservadas():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    def to_like(value: str | None):
+        if not value or not value.strip():
+            return '%'
+        return f"%{value.strip()}%"
+
+    limit_param = request.args.get("limit", default=20, type=int)
+    limit = max(1, limit_param if limit_param is not None else 20)
+
+    fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
+    fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    nombre_sala_like = to_like(request.args.get("nombre_sala"))
+    edificio_like = to_like(request.args.get("edificio"))
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_top_salas_reservadas(
+        limit=limit,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+        nombre_sala=nombre_sala_like,
+        edificio=edificio_like
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 2 Turnos más demandados
+@app.get("/Reservas/top-turnos")
+def get_turnos_demandados():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    limit_param = request.args.get("limit", default=14, type=int)
+    limit = max(1, limit_param if limit_param is not None else 14)
+
+    fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
+    fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_turnos_demandados(
+        limit=limit,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 3 Promedio de participantes por sala
+@app.get("/salas/promedio-participantes")               # Ruta GET /salas/top-reservas
+def get_promedio_participantes_sala():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    limit_param = request.args.get("limit", default=20, type=int)
+    limit = max(1, limit_param if limit_param is not None else 20)
+
+    fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
+    fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_promedio_participantes_salas(
+        limit=limit,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 4 Cantidad de reservas por carrera y facultad
+@app.get("/Reservas/Carreras")
+def get_reservas_carrera_facultad():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    def to_like(value: str | None):
+        if not value or not value.strip():
+            return '%'
+        return f"%{value.strip()}%"
+
+    limit_param = request.args.get("limit", default=20, type=int)
+    limit = max(1, limit_param if limit_param is not None else 20)
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    nombre_programa_like = to_like(request.args.get("nombre_programa"))
+    facultad_like = to_like(request.args.get("facultad"))
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_reservas_carrera_facultad(
+        limit=limit,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+        nombre_programa=nombre_programa_like,
+        facultad=facultad_like
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 5 Porcentaje de ocupación de salas por edificio
+@app.get("/Salas/Edificios")
+def get_salas_porcentaje_ocupacion():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_salas_porcentaje_ocupacion(
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 6 Reservas y asistencias por rol y tipo de programa
+@app.get("/Reservas/rol-tipo")
+def get_reservas_asistencias_rol_tipo():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_reservas_asistencias_rol_tipo(
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 7 Cantidad de sanciones por rol y tipo de programa
+@app.get("/Sanciones/rol-tipo")
+def get_sanciones_rol_tipo():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_sanciones_rol_tipo(
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 8 Porcentaje de reservas utilizadas vs canceladas/no asistidas
+@app.get("/Reservas/ratio-uso")
+def get_reservas_ratio_uso():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_reservas_ratio_uso(
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 9 Top participantes con más reservas efectivas
+@app.get("/participantes/Top")
+def get_participantes_top():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    limit_param = request.args.get("limit", default=10, type=int)
+    limit = max(1, limit_param if limit_param is not None else 10)
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_participantes_top(
+        limit=limit,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+
+
+
+
+
+# 10 Turnos mas demandados por sala
+@app.get("/Salas/top-turnos")               # Ruta GET /salas/top-reservas
+def get_top_turnos_salas():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    def to_like(value: str | None):
+        # Si viene vacío o None -> '%'
+        if not value or not value.strip():
+            return '%'
+        # %texto% para que haga contains (no exacto)
+        return f"%{value.strip()}%"
+
+    top_param = request.args.get("top", default=1, type=int)
+    top = max(1, top_param if top_param is not None else 1)
+
+    fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
+    fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    nombre_sala_like = to_like(request.args.get("nombre_sala"))
+    edificio_like = to_like(request.args.get("edificio"))
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_top_turnos_salas(
+        top=top,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+        nombre_sala=nombre_sala_like,
+        edificio=edificio_like
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+
+
+# 12 Historial de reservas por participante
+@app.get("/participantes/historial-reservas")
+def get_historial_participante():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    def to_like(value: str | None):
+        # Si viene vacío o None -> '%'
+        if not value or not value.strip():
+            return '%'
+        # %texto% para que haga contains (no exacto)
+        return f"%{value.strip()}%"
+
+    limit_param = request.args.get("limit", default=20, type=int)
+    limit = max(1, limit_param if limit_param is not None else 20)
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    nombre_like = to_like(request.args.get("nombre"))
+    apellido_like = to_like(request.args.get("apellido"))
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_historial_reservas_participante(
+        limit=limit,
+        nombre=nombre_like,
+        apellido=apellido_like,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+# 11 Historial de sanciones por participante
+@app.get("/Sanciones/Historial")
+def get_historial_sanciones():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    def to_like(value: str | None):
+        if not value or not value.strip():
+            return '%'
+        return f"%{value.strip()}%"
+
+    top_param = request.args.get("top", default=20, type=int)
+    top = max(1, top_param if top_param is not None else 20)
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    nombre_like = to_like(request.args.get("nombre"))
+    apellido_like = to_like(request.args.get("apellido"))
+
+    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
+        return {
+            "ok": False,
+            "error": "Fechas invalidas.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+        return {
+            "ok": False,
+            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
+            "data": [],
+            "meta": None
+        }, 400
+
+    data = query_historial_sanciones_participante(
+        top=top,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+        nombre=nombre_like,
+        apellido=apellido_like
+    )
+    return {
+        "ok": True,
+        "data": data,
+        "error": None,
+        "meta": {"count": len(data)}
+    }, 200
+
+
+# ==================== ABM SALAS ====================
+
+# Listar salas con filtros
+@app.get("/Salas/ABM/listar")
+def get_listar_salas():
+    def to_like(value: str | None):
+        if not value or not value.strip():
+            return '%'
+        return f"%{value.strip()}%"
+
+    nombre_sala_like = to_like(request.args.get("nombre_sala"))
+    edificio_like = to_like(request.args.get("edificio"))
+    tipo_sala_like = to_like(request.args.get("tipo_sala"))
+
+    try:
+        data = query_listar_salas(
+            nombre_sala=nombre_sala_like,
+            edificio=edificio_like,
+            tipo_sala=tipo_sala_like
+        )
+        return {
+            "ok": True,
+            "data": data,
+            "error": None,
+            "meta": {"count": len(data)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": [],
+            "meta": None
+        }, 500
+
+# Listar edificios disponibles
+@app.get("/Edificios/listar")
+def get_listar_edificios():
+    try:
+        data = query_listar_edificios()
+        return {
+            "ok": True,
+            "data": data,
+            "error": None,
+            "meta": {"count": len(data)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": [],
+            "meta": None
+        }, 500
+
+# Obtener una sala específica
+@app.get("/Salas/ABM/<nombre_sala>/<edificio>")
+def get_obtener_sala(nombre_sala, edificio):
+    try:
+        data = query_obtener_sala(nombre_sala, edificio)
+        if data:
+            return {
+                "ok": True,
+                "data": data,
+                "error": None,
+                "meta": None
+            }, 200
+        else:
+            return {
+                "ok": False,
+                "error": "Sala no encontrada",
+                "data": None,
+                "meta": None
+            }, 404
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 500
+
+# Crear sala
+@app.post("/Salas/ABM")
+def post_crear_sala():
+    body = request.get_json(force=True)
+    required = ["nombre_sala", "edificio", "capacidad", "tipo_sala"]
+
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Faltan campos requeridos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        # Validar edificio existe
+        if not query_edificio_existe(body["edificio"]):
+            return {
+                "ok": False,
+                "error": "El edificio especificado no existe",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar capacidad
+        capacidad = int(body["capacidad"])
+        if capacidad <= 0:
+            return {
+                "ok": False,
+                "error": "La capacidad debe ser mayor a 0",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar tipo_sala
+        if body["tipo_sala"] not in ['libre', 'posgrado', 'docente']:
+            return {
+                "ok": False,
+                "error": "Tipo de sala inválido. Debe ser: libre, posgrado o docente",
+                "data": None,
+                "meta": None
+            }, 400
+
+        filas = query_crear_sala(
+            body["nombre_sala"],
+            body["edificio"],
+            capacidad,
+            body["tipo_sala"]
+        )
+        return {
+            "ok": True,
+            "data": {"filas_afectadas": filas},
+            "error": None,
+            "meta": None
+        }, 201
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Actualizar sala
+@app.put("/Salas/ABM")
+def put_actualizar_sala():
+    body = request.get_json(force=True)
+    required = ["nombre_sala_old", "edificio_old", "nombre_sala_new", "edificio_new", "capacidad", "tipo_sala"]
+
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Faltan campos requeridos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        # Validar edificio nuevo existe
+        if not query_edificio_existe(body["edificio_new"]):
+            return {
+                "ok": False,
+                "error": "El edificio especificado no existe",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar capacidad
+        capacidad = int(body["capacidad"])
+        if capacidad <= 0:
+            return {
+                "ok": False,
+                "error": "La capacidad debe ser mayor a 0",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar tipo_sala
+        if body["tipo_sala"] not in ['libre', 'posgrado', 'docente']:
+            return {
+                "ok": False,
+                "error": "Tipo de sala inválido. Debe ser: libre, posgrado o docente",
+                "data": None,
+                "meta": None
+            }, 400
+
+        filas = query_actualizar_sala(
+            body["nombre_sala_old"],
+            body["edificio_old"],
+            body["nombre_sala_new"],
+            body["edificio_new"],
+            capacidad,
+            body["tipo_sala"]
+        )
+        return {
+            "ok": True,
+            "data": {"filas_afectadas": filas},
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Eliminar sala
+@app.delete("/Salas/ABM/<nombre_sala>/<edificio>")
+def delete_eliminar_sala(nombre_sala, edificio):
+    try:
+        filas = query_eliminar_sala(nombre_sala, edificio)
+        if filas > 0:
+            return {
+                "ok": True,
+                "data": {"filas_afectadas": filas},
+                "error": None,
+                "meta": None
+            }, 200
+        else:
+            return {
+                "ok": False,
+                "error": "Sala no encontrada",
+                "data": None,
+                "meta": None
+            }, 404
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+
+# ==================== ABM RESERVAS ====================
+
+# Listar reservas con filtros
+@app.get("/Reservas/ABM/listar")
+def get_listar_reservas():
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    def to_like(value: str | None):
+        if not value or not value.strip():
+            return '%'
+        return f"%{value.strip()}%"
+
+    nombre_sala_like = to_like(request.args.get("nombre_sala"))
+    edificio_like = to_like(request.args.get("edificio"))
+    estado_like = to_like(request.args.get("estado"))
+
+    fecha_desde_raw = request.args.get("desde")
+    fecha_hasta_raw = request.args.get("hasta")
+
+    limit_param = request.args.get("limit", default=100, type=int)
+    limit = max(1, min(limit_param if limit_param is not None else 100, 1000))
+
+    fecha_desde = parse_date(fecha_desde_raw)
+    fecha_hasta = parse_date(fecha_hasta_raw)
+
+    try:
+        data = query_listar_reservas(
+            nombre_sala=nombre_sala_like,
+            edificio=edificio_like,
+            fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+            fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+            estado=estado_like,
+            limit=limit
+        )
+        return {
+            "ok": True,
+            "data": data,
+            "error": None,
+            "meta": {"count": len(data)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": [],
+            "meta": None
+        }, 500
+
+# Listar turnos disponibles
+@app.get("/Turnos/listar")
+def get_listar_turnos():
+    try:
+        data = query_listar_turnos()
+        return {
+            "ok": True,
+            "data": data,
+            "error": None,
+            "meta": {"count": len(data)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": [],
+            "meta": None
+        }, 500
+
+# Listar turnos disponibles para una sala y fecha específica
+@app.get("/Turnos/disponibles")
+def get_turnos_disponibles():
+    nombre_sala = request.args.get("nombre_sala")
+    edificio = request.args.get("edificio")
+    fecha = request.args.get("fecha")
+    id_reserva_excluir = request.args.get("id_reserva_excluir", type=int)
+
+    if not nombre_sala or not edificio or not fecha:
+        return {
+            "ok": False,
+            "error": "Faltan parámetros requeridos: nombre_sala, edificio, fecha",
+            "data": [],
+            "meta": None
+        }, 400
+
+    try:
+        data = query_listar_turnos_disponibles(nombre_sala, edificio, fecha, id_reserva_excluir)
+        # Convertir reservado a booleano explícitamente
+        for turno in data:
+            turno['reservado'] = bool(turno['reservado'])
+        return {
+            "ok": True,
+            "data": data,
+            "error": None,
+            "meta": {"count": len(data)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": [],
+            "meta": None
+        }, 500
+
+# Listar salas disponibles
+@app.get("/Salas/listar")
+def get_listar_salas_disponibles():
+    try:
+        data = query_listar_salas_disponibles()
+        return {
+            "ok": True,
+            "data": data,
+            "error": None,
+            "meta": {"count": len(data)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": [],
+            "meta": None
+        }, 500
+
+# Obtener una reserva específica
+@app.get("/Reservas/ABM/<int:id_reserva>")
+def get_obtener_reserva(id_reserva):
+    try:
+        data = query_obtener_reserva(id_reserva)
+        if data:
+            return {
+                "ok": True,
+                "data": data,
+                "error": None,
+                "meta": None
+            }, 200
+        else:
+            return {
+                "ok": False,
+                "error": "Reserva no encontrada",
+                "data": None,
+                "meta": None
+            }, 404
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 500
+
+# Crear reserva
+@app.post("/Reservas/ABM")
+def post_crear_reserva():
+    body = request.get_json(force=True)
+    required = ["nombre_sala", "edificio", "fecha", "id_turno", "estado"]
+
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Faltan campos requeridos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        # Validar sala existe
+        if not query_sala_existe(body["nombre_sala"], body["edificio"]):
+            return {
+                "ok": False,
+                "error": "La sala especificada no existe",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar turno existe
+        if not query_turno_existe(body["id_turno"]):
+            return {
+                "ok": False,
+                "error": "El turno especificado no existe",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar estado
+        if body["estado"] not in ['activa', 'cancelada', 'sin asistencia', 'finalizada']:
+            return {
+                "ok": False,
+                "error": "Estado inválido. Debe ser: activa, cancelada, sin asistencia o finalizada",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar fecha
+        try:
+            datetime.strptime(body["fecha"], "%Y-%m-%d")
+        except ValueError:
+            return {
+                "ok": False,
+                "error": "Fecha inválida. Formato esperado: YYYY-MM-DD",
+                "data": None,
+                "meta": None
+            }, 400
+
+        filas = query_crear_reserva_abm(
+            body["nombre_sala"],
+            body["edificio"],
+            body["fecha"],
+            int(body["id_turno"]),
+            body["estado"]
+        )
+        return {
+            "ok": True,
+            "data": {"filas_afectadas": filas},
+            "error": None,
+            "meta": None
+        }, 201
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Actualizar reserva
+@app.put("/Reservas/ABM")
+def put_actualizar_reserva():
+    body = request.get_json(force=True)
+    required = ["id_reserva", "nombre_sala", "edificio", "fecha", "id_turno", "estado"]
+
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Faltan campos requeridos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        # Validar sala existe
+        if not query_sala_existe(body["nombre_sala"], body["edificio"]):
+            return {
+                "ok": False,
+                "error": "La sala especificada no existe",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar turno existe
+        if not query_turno_existe(body["id_turno"]):
+            return {
+                "ok": False,
+                "error": "El turno especificado no existe",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar estado
+        if body["estado"] not in ['activa', 'cancelada', 'sin asistencia', 'finalizada']:
+            return {
+                "ok": False,
+                "error": "Estado inválido. Debe ser: activa, cancelada, sin asistencia o finalizada",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Validar fecha
+        try:
+            datetime.strptime(body["fecha"], "%Y-%m-%d")
+        except ValueError:
+            return {
+                "ok": False,
+                "error": "Fecha inválida. Formato esperado: YYYY-MM-DD",
+                "data": None,
+                "meta": None
+            }, 400
+
+        # Verificar si se cambia a "sin asistencia" y sancionar participantes
+        id_reserva = int(body["id_reserva"])
+        estado_anterior = query_obtener_estado_reserva(id_reserva)
+
+        if body["estado"] == "sin asistencia" and estado_anterior != "sin asistencia":
+            # Obtener todos los participantes de la reserva
+            participantes = query_obtener_participantes_reserva(id_reserva)
+
+            # Calcular fecha inicio y fin de sanción (2 meses)
+            from datetime import timedelta
+            fecha_inicio = datetime.now().date()
+            fecha_fin = fecha_inicio + timedelta(days=60)
+
+            # Crear sanción para cada participante
+            for part in participantes:
+                try:
+                    query_crear_sancion(
+                        part['ci_participante'],
+                        fecha_inicio.isoformat(),
+                        fecha_fin.isoformat()
+                    )
+                except:
+                    pass  # Ignorar si ya existe sanción
+
+        filas = query_actualizar_reserva(
+            id_reserva,
+            body["nombre_sala"],
+            body["edificio"],
+            body["fecha"],
+            int(body["id_turno"]),
+            body["estado"]
+        )
+        return {
+            "ok": True,
+            "data": {"filas_afectadas": filas},
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Eliminar reserva
+@app.delete("/Reservas/ABM/<int:id_reserva>")
+def delete_eliminar_reserva(id_reserva):
+    try:
+        filas = query_eliminar_reserva(id_reserva)
+        if filas > 0:
+            return {
+                "ok": True,
+                "data": {"filas_afectadas": filas},
+                "error": None,
+                "meta": None
+            }, 200
+        else:
+            return {
+                "ok": False,
+                "error": "Reserva no encontrada",
+                "data": None,
+                "meta": None
+            }, 404
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Listar participantes de una reserva
+@app.get("/Reservas/ABM/<int:id_reserva>/participantes")
+def get_participantes_reserva(id_reserva):
+    try:
+        data = query_listar_participantes_reserva(id_reserva)
+        # Convertir asistencia a booleano explícitamente
+        for participante in data:
+            participante['asistencia'] = bool(participante['asistencia'])
+        return {
+            "ok": True,
+            "data": data,
+            "error": None,
+            "meta": {"count": len(data)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": [],
+            "meta": None
+        }, 500
+
+# Listar participantes disponibles (no en la reserva)
+@app.get("/Reservas/ABM/<int:id_reserva>/participantes-disponibles")
+def get_participantes_disponibles(id_reserva):
+    try:
+        data = query_listar_participantes_disponibles(id_reserva)
+        # Convertir sancionado a booleano explícitamente
+        for participante in data:
+            participante['sancionado'] = bool(participante['sancionado'])
+        return {
+            "ok": True,
+            "data": data,
+            "error": None,
+            "meta": {"count": len(data)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": [],
+            "meta": None
+        }, 500
+
+# Agregar participante a reserva
+@app.post("/Reservas/ABM/<int:id_reserva>/participantes")
+def post_agregar_participante(id_reserva):
+    body = request.get_json(force=True)
+    required = ["ci_participante"]
+
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Falta el campo ci_participante",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        # Validar que el participante no esté sancionado
+        if query_participante_sancionado(body["ci_participante"]):
+            return {
+                "ok": False,
+                "error": "El participante está sancionado y no puede ser agregado a la reserva",
+                "data": None,
+                "meta": None
+            }, 400
+
+        filas = query_agregar_participante_reserva(id_reserva, body["ci_participante"])
+        return {
+            "ok": True,
+            "data": {"filas_afectadas": filas},
+            "error": None,
+            "meta": None
+        }, 201
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Eliminar participante de reserva
+@app.delete("/Reservas/ABM/<int:id_reserva>/participantes/<ci_participante>")
+def delete_participante_reserva(id_reserva, ci_participante):
+    try:
+        filas = query_eliminar_participante_reserva(id_reserva, ci_participante)
+        if filas > 0:
+            return {
+                "ok": True,
+                "data": {"filas_afectadas": filas},
+                "error": None,
+                "meta": None
+            }, 200
+        else:
+            return {
+                "ok": False,
+                "error": "Participante no encontrado en la reserva",
+                "data": None,
+                "meta": None
+            }, 404
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Actualizar asistencia de participante
+@app.put("/Reservas/ABM/<int:id_reserva>/participantes/<ci_participante>/asistencia")
+def put_actualizar_asistencia(id_reserva, ci_participante):
+    body = request.get_json(force=True)
+    required = ["asistencia"]
+
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Falta el campo asistencia",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        filas = query_actualizar_asistencia(id_reserva, ci_participante, bool(body["asistencia"]))
+        return {
+            "ok": True,
+            "data": {"filas_afectadas": filas},
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# ==================== ABM PARTICIPANTES ====================
+
+# Listar participantes con filtros
+@app.get("/Participantes/ABM/listar")
+def get_listar_participantes_abm():
+    def to_like(value: str | None):
+        if not value or not value.strip():
+            return '%'
+        return f"%{value.strip()}%"
+
+    nombre = request.args.get("nombre")
+    apellido = request.args.get("apellido")
+
+    # Aplicar LIKE pattern
+    nombre = to_like(nombre)
+    apellido = to_like(apellido)
+
+    try:
+        rows = query_listar_participantes_abm(nombre, apellido)
+        return {
+            "ok": True,
+            "data": rows,
+            "error": None,
+            "meta": {"count": len(rows)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 500
+
+# Obtener un participante por CI
+@app.get("/Participantes/ABM/<ci>")
+def get_participante(ci):
+    try:
+        row = query_obtener_participante(ci)
+        if not row:
+            return {
+                "ok": False,
+                "error": "Participante no encontrado",
+                "data": None,
+                "meta": None
+            }, 404
+        return {
+            "ok": True,
+            "data": row,
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 500
+
+# Crear un participante
+@app.post("/Participantes/ABM")
+def post_participante():
+    body = request.get_json(force=True)
+    required = ["ci", "nombre", "apellido", "email"]
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Faltan campos requeridos: ci, nombre, apellido, email",
+            "data": None,
+            "meta": None
+        }, 400
+
+    ci = body["ci"]
+    nombre = body["nombre"]
+    apellido = body["apellido"]
+    email = body["email"]
+
+    # Validaciones
+    if not ci or not nombre or not apellido or not email:
+        return {
+            "ok": False,
+            "error": "CI, nombre, apellido y email no pueden estar vacíos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    # Validar que el login/email exista
+    if not query_login_existe(email):
+        return {
+            "ok": False,
+            "error": f"El email {email} no existe en la tabla login",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        query_crear_participante(ci, nombre, apellido, email)
+        return {
+            "ok": True,
+            "data": {"ci": ci},
+            "error": None,
+            "meta": None
+        }, 201
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Actualizar un participante
+@app.put("/Participantes/ABM")
+def put_participante():
+    body = request.get_json(force=True)
+    required = ["ci", "nombre", "apellido", "email"]
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Faltan campos requeridos: ci, nombre, apellido, email",
+            "data": None,
+            "meta": None
+        }, 400
+
+    ci = body["ci"]
+    nombre = body["nombre"]
+    apellido = body["apellido"]
+    email = body["email"]
+
+    # Validaciones
+    if not ci or not nombre or not apellido or not email:
+        return {
+            "ok": False,
+            "error": "CI, nombre, apellido y email no pueden estar vacíos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    # Validar que el login/email exista
+    if not query_login_existe(email):
+        return {
+            "ok": False,
+            "error": f"El email {email} no existe en la tabla login",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        query_actualizar_participante(ci, nombre, apellido, email)
+        return {
+            "ok": True,
+            "data": {"ci": ci},
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Eliminar un participante
+@app.delete("/Participantes/ABM/<ci>")
+def delete_participante(ci):
+    try:
+        query_eliminar_participante(ci)
+        return {
+            "ok": True,
+            "data": {"ci": ci},
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# ==================== ABM SANCIONES ====================
+
+# Listar sanciones con filtros
+@app.get("/Sanciones/ABM/listar")
+def get_listar_sanciones_abm():
+    def to_like(value: str | None):
+        if not value or not value.strip():
+            return '%'
+        return f"%{value.strip()}%"
+
+    ci_participante = request.args.get("ci_participante")
+    fecha_desde = request.args.get("desde")
+    fecha_hasta = request.args.get("hasta")
+
+    # Aplicar LIKE pattern
+    ci_participante = to_like(ci_participante)
+
+    try:
+        rows = query_listar_sanciones_abm(ci_participante, fecha_desde, fecha_hasta)
+        return {
+            "ok": True,
+            "data": rows,
+            "error": None,
+            "meta": {"count": len(rows)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 500
+
+# Listar participantes (para dropdown)
+@app.get("/Participantes/listar")
+def get_listar_participantes_dropdown():
+    try:
+        rows = query_listar_participantes_dropdown()
+        return {
+            "ok": True,
+            "data": rows,
+            "error": None,
+            "meta": {"count": len(rows)}
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 500
+
+# Obtener una sanción por PK compuesta
+@app.get("/Sanciones/ABM/<ci>/<fecha_inicio>/<fecha_fin>")
+def get_sancion(ci, fecha_inicio, fecha_fin):
+    try:
+        row = query_obtener_sancion(ci, fecha_inicio, fecha_fin)
+        if not row:
+            return {
+                "ok": False,
+                "error": "Sanción no encontrada",
+                "data": None,
+                "meta": None
+            }, 404
+        return {
+            "ok": True,
+            "data": row,
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 500
+
+# Crear una sanción
+@app.post("/Sanciones/ABM")
+def post_sancion():
+    body = request.get_json(force=True)
+    required = ["ci_participante", "fecha_inicio", "fecha_fin"]
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Faltan campos requeridos: ci_participante, fecha_inicio, fecha_fin",
+            "data": None,
+            "meta": None
+        }, 400
+
+    ci_participante = body["ci_participante"]
+    fecha_inicio = body["fecha_inicio"]
+    fecha_fin = body["fecha_fin"]
+
+    # Validaciones
+    if not ci_participante or not fecha_inicio or not fecha_fin:
+        return {
+            "ok": False,
+            "error": "CI participante, fecha inicio y fecha fin no pueden estar vacíos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    # Validar que el participante exista
+    if not query_participante_existe(ci_participante):
+        return {
+            "ok": False,
+            "error": f"El participante con CI {ci_participante} no existe",
+            "data": None,
+            "meta": None
+        }, 400
+
+    # Validar que fecha_fin >= fecha_inicio
+    try:
+        fecha_inicio_dt = datetime.strptime(fecha_inicio, "%Y-%m-%d")
+        fecha_fin_dt = datetime.strptime(fecha_fin, "%Y-%m-%d")
+        if fecha_fin_dt < fecha_inicio_dt:
+            return {
+                "ok": False,
+                "error": "La fecha fin debe ser mayor o igual a la fecha inicio",
+                "data": None,
+                "meta": None
+            }, 400
+    except ValueError:
+        return {
+            "ok": False,
+            "error": "Formato de fecha inválido. Use YYYY-MM-DD",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        query_crear_sancion(ci_participante, fecha_inicio, fecha_fin)
+        return {
+            "ok": True,
+            "data": {"ci_participante": ci_participante, "fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
+            "error": None,
+            "meta": None
+        }, 201
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Actualizar una sanción
+@app.put("/Sanciones/ABM")
+def put_sancion():
+    body = request.get_json(force=True)
+    required = ["ci_old", "fecha_inicio_old", "fecha_fin_old", "ci_new", "fecha_inicio_new", "fecha_fin_new"]
+    if not all(k in body for k in required):
+        return {
+            "ok": False,
+            "error": "Faltan campos requeridos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    ci_old = body["ci_old"]
+    fecha_inicio_old = body["fecha_inicio_old"]
+    fecha_fin_old = body["fecha_fin_old"]
+    ci_new = body["ci_new"]
+    fecha_inicio_new = body["fecha_inicio_new"]
+    fecha_fin_new = body["fecha_fin_new"]
+
+    # Validaciones
+    if not ci_new or not fecha_inicio_new or not fecha_fin_new:
+        return {
+            "ok": False,
+            "error": "CI participante, fecha inicio y fecha fin no pueden estar vacíos",
+            "data": None,
+            "meta": None
+        }, 400
+
+    # Validar que el participante exista
+    if not query_participante_existe(ci_new):
+        return {
+            "ok": False,
+            "error": f"El participante con CI {ci_new} no existe",
+            "data": None,
+            "meta": None
+        }, 400
+
+    # Validar que fecha_fin >= fecha_inicio
+    try:
+        fecha_inicio_dt = datetime.strptime(fecha_inicio_new, "%Y-%m-%d")
+        fecha_fin_dt = datetime.strptime(fecha_fin_new, "%Y-%m-%d")
+        if fecha_fin_dt < fecha_inicio_dt:
+            return {
+                "ok": False,
+                "error": "La fecha fin debe ser mayor o igual a la fecha inicio",
+                "data": None,
+                "meta": None
+            }, 400
+    except ValueError:
+        return {
+            "ok": False,
+            "error": "Formato de fecha inválido. Use YYYY-MM-DD",
+            "data": None,
+            "meta": None
+        }, 400
+
+    try:
+        query_actualizar_sancion(ci_old, fecha_inicio_old, fecha_fin_old, ci_new, fecha_inicio_new, fecha_fin_new)
+        return {
+            "ok": True,
+            "data": {"ci_participante": ci_new, "fecha_inicio": fecha_inicio_new, "fecha_fin": fecha_fin_new},
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+# Eliminar una sanción
+@app.delete("/Sanciones/ABM/<ci>/<fecha_inicio>/<fecha_fin>")
+def delete_sancion(ci, fecha_inicio, fecha_fin):
+    try:
+        query_eliminar_sancion(ci, fecha_inicio, fecha_fin)
+        return {
+            "ok": True,
+            "data": {"ci_participante": ci, "fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
+            "error": None,
+            "meta": None
+        }, 200
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": str(e),
+            "data": None,
+            "meta": None
+        }, 409
+
+
+#El ABM para despues
+@app.post("/reservas")                        # Ruta POST /reservas
+def post_reserva():
+    body = request.get_json(force=True)       # Leo JSON del body
+    required = ["nombre_sala","edificio","fecha","id_turno"]  # Campos mínimos
+    if not all(k in body for k in required):  # Valido que vengan
+        return jsonify({"error":"Faltan campos"}), 400
+    try:
+        filas = crear_reserva(                # Inserto la reserva
+            body["nombre_sala"],
+            body["edificio"],
+            body["fecha"],                    # "YYYY-MM-DD"
+            int(body["id_turno"]),
+            body.get("estado","activa")       # por defecto "activa"
+        )
+        return jsonify({"ok": True, "filas_afectadas": filas}), 201
+    except Exception as e:                    # Si algo sale mal (ej. UNIQUE)
+        return jsonify({"ok": False, "error": str(e)}), 409
+
+if __name__ == "__main__":                    # Si corro "python app.py"
+    app.run(debug=True)                       # Levanta servidor en :5000

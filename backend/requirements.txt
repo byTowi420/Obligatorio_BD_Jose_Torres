@@ -1,0 +1,3 @@
+Flask==3.0.0                 # Servidor web muy simple
+mysql-connector-python==9.0.0 # Driver para hablar con MySQL
+python-dotenv==1.0.1         # Leer variables desde .env

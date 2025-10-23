@@ -1,0 +1,196 @@
+@implements IDisposable
+@inject NavigationManager Nav
+
+<div class="top-row px-4">
+    <a class="navbar-brand" href="">Reservas Salas UCU</a>
+    <input type="checkbox" class="navbar-toggler" />
+</div>
+
+<div class="nav-scrollable">
+    <nav>
+
+        <!-- Link directo de ejemplo -->
+        <div class="nav-item px-3">
+            <NavLink class="nav-link nav-item-flex" href="/">
+                <span class="nav-icon bi-house-door-fill-nav-menu" aria-hidden="true"></span>
+                <span class="nav-text">Home</span>
+            </NavLink>
+        </div>
+
+        @* ============= RESERVAS ============= *@
+        <div class="nav-item px-3 nav-group @(openReservas ? "is-open" : null)">
+            <button type="button"
+                    class="nav-link nav-item-flex menu-toggle"
+                    @onclick="ToggleReservas"
+                    aria-expanded="@openReservas">
+                <span class="nav-icon bi-reserva-top-nav-menu" aria-hidden="true"></span> @* [CAMBIAR ICONO] *@
+                <span class="nav-text">Reservas</span>
+                <span class="nav-caret" aria-hidden="true">▸</span>
+            </button>
+
+            <div class="submenu @(openReservas ? "open" : "")" id="submenu-reservas">
+                @* [COPIAR/PEGAR] Subitem con mismo formato que botón directo *@
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Reservas/ABM">
+                    <span class="nav-icon bi-plus-square-fill-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">ABM</span>
+                </NavLink>
+
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Reservas/top-turnos">
+                    <span class="nav-icon bi-turnos-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Turnos más Demandados</span>
+                </NavLink>
+
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Reservas/rol-tipo">
+                    <span class="nav-icon bi-turnos-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Asistencias por Rol y Tipo</span>
+                </NavLink>
+
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Reservas/carreras">
+                    <span class="nav-icon bi-turnos-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Reservas por Carrera</span>
+                </NavLink>
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Reservas/ratio-uso">
+                    <span class="nav-icon bi-turnos-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Porcentaje de Reservas Efectivas</span>
+                </NavLink>
+            </div>
+        </div>
+
+        @* ============= SALAS ============= *@
+        <div class="nav-item px-3 nav-group @(openSalas ? "is-open" : null)">
+            <button type="button"
+                    class="nav-link nav-item-flex menu-toggle"
+                    @onclick="ToggleSalas"
+                    aria-expanded="@openSalas">
+                <span class="nav-icon bi-list-nested-nav-menu" aria-hidden="true"></span> @* [CAMBIAR ICONO] *@
+                <span class="nav-text">Salas</span>
+                <span class="nav-caret" aria-hidden="true">▸</span>
+            </button>
+
+            <div class="submenu @(openSalas ? "open" : "")" id="submenu-salas">
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Salas/ABM">
+                    <span class="nav-icon bi-plus-square-fill-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">ABM</span>
+                </NavLink>
+
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Salas/top">
+                    <span class="nav-icon bi-reserva-top-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Salas más Reservadas</span>
+                </NavLink>
+
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Salas/promedio-participantes">
+                    <span class="nav-icon bi-people-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Promedio de Participantes por Sala</span>
+                </NavLink>
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Salas/edificios">
+                    <span class="nav-icon bi-people-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Porcentaje de Ocupacion por Edificio</span>
+                </NavLink>
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Salas/top-turnos">
+                    <span class="nav-icon bi-people-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Turnos más Demandados por Sala</span>
+                </NavLink>
+            </div>
+        </div>
+
+        @* ============= PARTICIPANTES ============= *@
+        <div class="nav-item px-3 nav-group @(openParticipantes ? "is-open" : null)">
+            <button type="button"
+                    class="nav-link nav-item-flex menu-toggle"
+                    @onclick="ToggleParticipantes"
+                    aria-expanded="@openParticipantes">
+                <span class="nav-icon bi-people-nav-menu" aria-hidden="true"></span>
+                <span class="nav-text">Participantes</span>
+                <span class="nav-caret" aria-hidden="true">▸</span>
+            </button>
+
+            <div class="submenu @(openParticipantes ? "open" : "")" id="submenu-participantes">
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Participantes/ABM">
+                    <span class="nav-icon bi-plus-square-fill-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">ABM</span>
+                </NavLink>
+
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Participantes/top">
+                    <span class="nav-icon bi-history-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Top Participantes por Reservas Efectivas</span>
+                </NavLink>
+
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Participantes/historial-reservas">
+                    <span class="nav-icon bi-history-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Historial de Reservas por participante</span>
+                </NavLink>
+            </div>
+        </div>
+
+        @* ============= SANCIONES ============= *@
+        <div class="nav-item px-3 nav-group @(openSanciones ? "is-open" : null)">
+            <button type="button"
+                    class="nav-link nav-item-flex menu-toggle"
+                    @onclick="ToggleSanciones"
+                    aria-expanded="@openSanciones">
+                <span class="nav-icon bi-history-nav-menu" aria-hidden="true"></span> @* [CAMBIAR ICONO] *@
+                <span class="nav-text">Sanciones</span>
+                <span class="nav-caret" aria-hidden="true">▸</span>
+            </button>
+
+            <div class="submenu @(openSanciones ? "open" : "")" id="submenu-sanciones">
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Sanciones/ABM">
+                    <span class="nav-icon bi-plus-square-fill-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">ABM</span>
+                </NavLink>
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Sanciones/rol-tipo">
+                    <span class="nav-icon bi-history-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Sanciones por Rol y Tipo</span>
+                </NavLink>
+                <NavLink class="nav-link nav-item-flex nav-subitem" href="/Sanciones/Historial">
+                    <span class="nav-icon bi-history-nav-menu" aria-hidden="true"></span>
+                    <span class="nav-text">Historial de Sanciones</span>
+                </NavLink>
+
+                @* [COPIAR/PEGAR] agrega reportes de sanciones aquí *@
+            </div>
+        </div>
+
+    </nav>
+</div>
+
+@code {
+    bool openReservas;
+    bool openSalas;
+    bool openParticipantes;
+    bool openSanciones;
+
+    void ToggleReservas()      { openReservas = !openReservas; if (openReservas) { openSalas = openParticipantes = openSanciones = false; } }
+    void ToggleSalas()         { openSalas = !openSalas; if (openSalas) { openReservas = openParticipantes = openSanciones = false; } }
+    void ToggleParticipantes() { openParticipantes = !openParticipantes; if (openParticipantes) { openReservas = openSalas = openSanciones = false; } }
+    void ToggleSanciones()     { openSanciones = !openSanciones; if (openSanciones) { openReservas = openSalas = openParticipantes = false; } }
+
+    protected override void OnInitialized()
+    {
+        UpdateOpenGroup(Nav.Uri);
+        Nav.LocationChanged += OnLocChanged;
+    }
+
+    void OnLocChanged(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        UpdateOpenGroup(e.Location);
+        StateHasChanged();
+    }
+
+    // [COPIAR/PEGAR] Ajustá estas reglas si agregás nuevos grupos/rutas
+    void UpdateOpenGroup(string uri)
+    {
+        var path = new Uri(uri).AbsolutePath.ToLowerInvariant();
+
+        if (path.StartsWith("/reservas") || path.StartsWith("/turnos"))
+        { openReservas = true; openSalas = openParticipantes = openSanciones = false; }
+        else if (path.StartsWith("/salas"))
+        { openSalas = true; openReservas = openParticipantes = openSanciones = false; }
+        else if (path.StartsWith("/participantes"))
+        { openParticipantes = true; openReservas = openSalas = openSanciones = false; }
+        else if (path.StartsWith("/sanciones"))
+        { openSanciones = true; openReservas = openSalas = openParticipantes = false; }
+    }
+
+    public void Dispose() => Nav.LocationChanged -= OnLocChanged;
+}

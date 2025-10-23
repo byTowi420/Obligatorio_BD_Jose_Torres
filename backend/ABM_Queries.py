@@ -1,0 +1,449 @@
+# ABM_Queries.py
+from db import fetch_all, fetch_one, execute
+
+# ==================== SALAS ====================
+
+# Listar todas las salas con filtros
+def query_listar_salas(nombre_sala=None, edificio=None, tipo_sala=None):
+    nombre_sala = nombre_sala if nombre_sala else '%'
+    edificio = edificio if edificio else '%'
+    tipo_sala = tipo_sala if tipo_sala else '%'
+
+    sql = """
+        SELECT s.nombre_sala, s.edificio, s.capacidad, s.tipo_sala
+        FROM sala s
+        WHERE s.nombre_sala LIKE %s
+          AND s.edificio LIKE %s
+          AND s.tipo_sala LIKE %s
+        ORDER BY s.edificio, s.nombre_sala
+    """
+    return fetch_all(sql, (nombre_sala, edificio, tipo_sala))
+
+# Obtener una sala específica
+def query_obtener_sala(nombre_sala, edificio):
+    sql = """
+        SELECT nombre_sala, edificio, capacidad, tipo_sala
+        FROM sala
+        WHERE nombre_sala = %s AND edificio = %s
+    """
+    return fetch_one(sql, (nombre_sala, edificio))
+
+# Crear una sala
+def query_crear_sala(nombre_sala, edificio, capacidad, tipo_sala):
+    sql = """
+        INSERT INTO sala (nombre_sala, edificio, capacidad, tipo_sala)
+        VALUES (%s, %s, %s, %s)
+    """
+    return execute(sql, (nombre_sala, edificio, capacidad, tipo_sala))
+
+# Actualizar una sala
+def query_actualizar_sala(nombre_sala_old, edificio_old, nombre_sala_new, edificio_new, capacidad, tipo_sala):
+    sql = """
+        UPDATE sala
+        SET nombre_sala = %s, edificio = %s, capacidad = %s, tipo_sala = %s
+        WHERE nombre_sala = %s AND edificio = %s
+    """
+    return execute(sql, (nombre_sala_new, edificio_new, capacidad, tipo_sala, nombre_sala_old, edificio_old))
+
+# Eliminar una sala
+def query_eliminar_sala(nombre_sala, edificio):
+    sql = """
+        DELETE FROM sala
+        WHERE nombre_sala = %s AND edificio = %s
+    """
+    return execute(sql, (nombre_sala, edificio))
+
+# Listar edificios disponibles
+def query_listar_edificios():
+    sql = """
+        SELECT nombre_edificio, direccion, departamento
+        FROM edificio
+        ORDER BY nombre_edificio
+    """
+    return fetch_all(sql)
+
+# Verificar si un edificio existe
+def query_edificio_existe(nombre_edificio):
+    sql = """
+        SELECT COUNT(*) as existe
+        FROM edificio
+        WHERE nombre_edificio = %s
+    """
+    result = fetch_one(sql, (nombre_edificio,))
+    return result['existe'] > 0 if result else False
+
+
+# ==================== RESERVAS ====================
+
+# Listar reservas con filtros
+def query_listar_reservas(nombre_sala=None, edificio=None, fecha_desde=None, fecha_hasta=None, estado=None, limit=100):
+    nombre_sala = nombre_sala if nombre_sala else '%'
+    edificio = edificio if edificio else '%'
+    fecha_desde = fecha_desde or "2000-01-01"
+    fecha_hasta = fecha_hasta or "2030-12-31"
+    estado = estado if estado else '%'
+
+    sql = """
+        SELECT r.id_reserva, r.nombre_sala, r.edificio,
+               DATE_FORMAT(r.fecha, '%d/%m/%Y') AS fecha, r.id_turno,
+               TIME_FORMAT(t.hora_inicio, '%H:%i') AS hora_inicio,
+               TIME_FORMAT(t.hora_fin, '%H:%i') AS hora_fin,
+               r.estado
+        FROM reserva r
+        JOIN turno t ON r.id_turno = t.id_turno
+        WHERE r.nombre_sala LIKE %s
+          AND r.edificio LIKE %s
+          AND r.fecha BETWEEN %s AND %s
+          AND r.estado LIKE %s
+        ORDER BY r.fecha DESC, t.hora_inicio DESC
+        LIMIT %s
+    """
+    return fetch_all(sql, (nombre_sala, edificio, fecha_desde, fecha_hasta, estado, limit))
+
+# Obtener una reserva específica
+def query_obtener_reserva(id_reserva):
+    sql = """
+        SELECT r.id_reserva, r.nombre_sala, r.edificio,
+               DATE_FORMAT(r.fecha, '%Y-%m-%d') AS fecha, r.id_turno,
+               TIME_FORMAT(t.hora_inicio, '%H:%i') AS hora_inicio,
+               TIME_FORMAT(t.hora_fin, '%H:%i') AS hora_fin,
+               r.estado
+        FROM reserva r
+        JOIN turno t ON r.id_turno = t.id_turno
+        WHERE r.id_reserva = %s
+    """
+    return fetch_one(sql, (id_reserva,))
+
+# Crear una reserva
+def query_crear_reserva_abm(nombre_sala, edificio, fecha, id_turno, estado='activa'):
+    sql = """
+        INSERT INTO reserva (nombre_sala, edificio, fecha, id_turno, estado)
+        VALUES (%s, %s, %s, %s, %s)
+    """
+    return execute(sql, (nombre_sala, edificio, fecha, id_turno, estado))
+
+# Actualizar una reserva
+def query_actualizar_reserva(id_reserva, nombre_sala, edificio, fecha, id_turno, estado):
+    sql = """
+        UPDATE reserva
+        SET nombre_sala = %s, edificio = %s, fecha = %s, id_turno = %s, estado = %s
+        WHERE id_reserva = %s
+    """
+    return execute(sql, (nombre_sala, edificio, fecha, id_turno, estado, id_reserva))
+
+# Eliminar una reserva
+def query_eliminar_reserva(id_reserva):
+    sql = """
+        DELETE FROM reserva
+        WHERE id_reserva = %s
+    """
+    return execute(sql, (id_reserva,))
+
+# Listar turnos disponibles
+def query_listar_turnos():
+    sql = """
+        SELECT id_turno,
+               TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio,
+               TIME_FORMAT(hora_fin, '%H:%i') AS hora_fin
+        FROM turno
+        ORDER BY hora_inicio
+    """
+    return fetch_all(sql)
+
+# Verificar si sala existe
+def query_sala_existe(nombre_sala, edificio):
+    sql = """
+        SELECT COUNT(*) as existe
+        FROM sala
+        WHERE nombre_sala = %s AND edificio = %s
+    """
+    result = fetch_one(sql, (nombre_sala, edificio))
+    return result['existe'] > 0 if result else False
+
+# Verificar si turno existe
+def query_turno_existe(id_turno):
+    sql = """
+        SELECT COUNT(*) as existe
+        FROM turno
+        WHERE id_turno = %s
+    """
+    result = fetch_one(sql, (id_turno,))
+    return result['existe'] > 0 if result else False
+
+# Listar participantes de una reserva
+def query_listar_participantes_reserva(id_reserva):
+    sql = """
+        SELECT rp.ci_participante AS ci, p.nombre, p.apellido, p.email,
+               CAST(rp.asistencia AS UNSIGNED) AS asistencia
+        FROM reserva_participante rp
+        JOIN participante p ON rp.ci_participante = p.ci
+        WHERE rp.id_reserva = %s
+        ORDER BY p.apellido, p.nombre
+    """
+    return fetch_all(sql, (id_reserva,))
+
+# Agregar participante a reserva
+def query_agregar_participante_reserva(id_reserva, ci_participante):
+    sql = """
+        INSERT INTO reserva_participante (ci_participante, id_reserva, asistencia)
+        VALUES (%s, %s, FALSE)
+    """
+    return execute(sql, (ci_participante, id_reserva))
+
+# Eliminar participante de reserva
+def query_eliminar_participante_reserva(id_reserva, ci_participante):
+    sql = """
+        DELETE FROM reserva_participante
+        WHERE id_reserva = %s AND ci_participante = %s
+    """
+    return execute(sql, (id_reserva, ci_participante))
+
+# Actualizar asistencia de participante
+def query_actualizar_asistencia(id_reserva, ci_participante, asistencia):
+    sql = """
+        UPDATE reserva_participante
+        SET asistencia = %s
+        WHERE id_reserva = %s AND ci_participante = %s
+    """
+    return execute(sql, (asistencia, id_reserva, ci_participante))
+
+# Listar participantes disponibles (no en la reserva, incluye sancionados)
+def query_listar_participantes_disponibles(id_reserva):
+    sql = """
+        SELECT p.ci, p.nombre, p.apellido, p.email,
+               CASE
+                   WHEN EXISTS (
+                       SELECT 1
+                       FROM sancion_participante sp
+                       WHERE sp.ci_participante = p.ci
+                       AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                   ) THEN 1
+                   ELSE 0
+               END AS sancionado
+        FROM participante p
+        WHERE p.ci NOT IN (
+            SELECT rp.ci_participante
+            FROM reserva_participante rp
+            WHERE rp.id_reserva = %s
+        )
+        ORDER BY p.nombre, p.apellido
+    """
+    return fetch_all(sql, (id_reserva,))
+
+# Listar salas disponibles (para dropdown)
+def query_listar_salas_disponibles():
+    sql = """
+        SELECT nombre_sala, edificio, capacidad, tipo_sala
+        FROM sala
+        ORDER BY edificio, nombre_sala
+    """
+    return fetch_all(sql)
+
+# ==================== PARTICIPANTES ====================
+
+# Listar todos los participantes con filtros
+def query_listar_participantes_abm(nombre=None, apellido=None):
+    nombre = nombre if nombre else '%'
+    apellido = apellido if apellido else '%'
+
+    sql = """
+        SELECT p.ci, p.nombre, p.apellido, p.email
+        FROM participante p
+        WHERE p.nombre LIKE %s
+          AND p.apellido LIKE %s
+        ORDER BY p.apellido, p.nombre
+    """
+    return fetch_all(sql, (nombre, apellido))
+
+# Obtener un participante específico
+def query_obtener_participante(ci):
+    sql = """
+        SELECT ci, nombre, apellido, email
+        FROM participante
+        WHERE ci = %s
+    """
+    return fetch_one(sql, (ci,))
+
+# Crear un participante
+def query_crear_participante(ci, nombre, apellido, email):
+    sql = """
+        INSERT INTO participante (ci, nombre, apellido, email)
+        VALUES (%s, %s, %s, %s)
+    """
+    return execute(sql, (ci, nombre, apellido, email))
+
+# Actualizar un participante
+def query_actualizar_participante(ci, nombre, apellido, email):
+    sql = """
+        UPDATE participante
+        SET nombre = %s, apellido = %s, email = %s
+        WHERE ci = %s
+    """
+    return execute(sql, (nombre, apellido, email, ci))
+
+# Eliminar un participante
+def query_eliminar_participante(ci):
+    sql = """
+        DELETE FROM participante
+        WHERE ci = %s
+    """
+    return execute(sql, (ci,))
+
+# Verificar si email/login existe
+def query_login_existe(email):
+    sql = "SELECT COUNT(*) as count FROM login WHERE correo = %s"
+    result = fetch_one(sql, (email,))
+    return result and result.get('count', 0) > 0
+
+# ==================== SANCIONES ====================
+
+# Listar todas las sanciones con filtros
+def query_listar_sanciones_abm(ci_participante=None, fecha_desde=None, fecha_hasta=None):
+    ci_participante = ci_participante if ci_participante else '%'
+    fecha_desde = fecha_desde or "2000-01-01"
+    fecha_hasta = fecha_hasta or "2030-12-31"
+
+    sql = """
+        SELECT sp.ci_participante, p.nombre, p.apellido,
+               sp.fecha_inicio, sp.fecha_fin
+        FROM sancion_participante sp
+        JOIN participante p ON sp.ci_participante = p.ci
+        WHERE sp.ci_participante LIKE %s
+          AND sp.fecha_inicio <= %s
+          AND sp.fecha_fin >= %s
+        ORDER BY sp.fecha_inicio DESC, p.apellido, p.nombre
+    """
+    return fetch_all(sql, (ci_participante, fecha_hasta, fecha_desde))
+
+# Obtener una sanción específica
+def query_obtener_sancion(ci_participante, fecha_inicio, fecha_fin):
+    sql = """
+        SELECT sp.ci_participante, p.nombre, p.apellido,
+               sp.fecha_inicio, sp.fecha_fin
+        FROM sancion_participante sp
+        JOIN participante p ON sp.ci_participante = p.ci
+        WHERE sp.ci_participante = %s
+          AND sp.fecha_inicio = %s
+          AND sp.fecha_fin = %s
+    """
+    return fetch_one(sql, (ci_participante, fecha_inicio, fecha_fin))
+
+# Crear una sanción
+def query_crear_sancion(ci_participante, fecha_inicio, fecha_fin):
+    sql = """
+        INSERT INTO sancion_participante (ci_participante, fecha_inicio, fecha_fin)
+        VALUES (%s, %s, %s)
+    """
+    return execute(sql, (ci_participante, fecha_inicio, fecha_fin))
+
+# Actualizar una sanción
+def query_actualizar_sancion(ci_old, fecha_inicio_old, fecha_fin_old, ci_new, fecha_inicio_new, fecha_fin_new):
+    sql = """
+        UPDATE sancion_participante
+        SET ci_participante = %s, fecha_inicio = %s, fecha_fin = %s
+        WHERE ci_participante = %s
+          AND fecha_inicio = %s
+          AND fecha_fin = %s
+    """
+    return execute(sql, (ci_new, fecha_inicio_new, fecha_fin_new, ci_old, fecha_inicio_old, fecha_fin_old))
+
+# Eliminar una sanción
+def query_eliminar_sancion(ci_participante, fecha_inicio, fecha_fin):
+    sql = """
+        DELETE FROM sancion_participante
+        WHERE ci_participante = %s
+          AND fecha_inicio = %s
+          AND fecha_fin = %s
+    """
+    return execute(sql, (ci_participante, fecha_inicio, fecha_fin))
+
+# Verificar si participante existe
+def query_participante_existe(ci):
+    sql = "SELECT COUNT(*) as count FROM participante WHERE ci = %s"
+    result = fetch_one(sql, (ci,))
+    return result and result.get('count', 0) > 0
+
+# Verificar si participante est\u00e1 sancionado
+def query_participante_sancionado(ci):
+    sql = """
+        SELECT COUNT(*) as count
+        FROM sancion_participante
+        WHERE ci_participante = %s
+        AND CURDATE() BETWEEN fecha_inicio AND fecha_fin
+    """
+    result = fetch_one(sql, (ci,))
+    return result and result.get('count', 0) > 0
+
+# Obtener participantes de una reserva
+def query_obtener_participantes_reserva(id_reserva):
+    sql = """
+        SELECT ci_participante
+        FROM reserva_participante
+        WHERE id_reserva = %s
+    """
+    return fetch_all(sql, (id_reserva,))
+
+# Obtener estado anterior de una reserva
+def query_obtener_estado_reserva(id_reserva):
+    sql = """
+        SELECT estado
+        FROM reserva
+        WHERE id_reserva = %s
+    """
+    result = fetch_one(sql, (id_reserva,))
+    return result['estado'] if result else None
+
+# Listar participantes para dropdown
+def query_listar_participantes_dropdown():
+    sql = """
+        SELECT ci, nombre, apellido
+        FROM participante
+        ORDER BY apellido, nombre
+    """
+    return fetch_all(sql)
+
+# Listar todos los turnos con disponibilidad para una sala y fecha específica
+def query_listar_turnos_disponibles(nombre_sala, edificio, fecha, id_reserva_excluir=None):
+    if id_reserva_excluir:
+        sql = """
+            SELECT t.id_turno,
+                   TIME_FORMAT(t.hora_inicio, '%H:%i') AS hora_inicio,
+                   TIME_FORMAT(t.hora_fin, '%H:%i') AS hora_fin,
+                   CASE
+                       WHEN EXISTS (
+                           SELECT 1
+                           FROM reserva r
+                           WHERE r.id_turno = t.id_turno
+                             AND r.nombre_sala = %s
+                             AND r.edificio = %s
+                             AND r.fecha = %s
+                             AND r.id_reserva != %s
+                             AND r.estado IN ('activa', 'finalizada')
+                       ) THEN 1
+                       ELSE 0
+                   END AS reservado
+            FROM turno t
+            ORDER BY t.hora_inicio
+        """
+        return fetch_all(sql, (nombre_sala, edificio, fecha, id_reserva_excluir))
+    else:
+        sql = """
+            SELECT t.id_turno,
+                   TIME_FORMAT(t.hora_inicio, '%H:%i') AS hora_inicio,
+                   TIME_FORMAT(t.hora_fin, '%H:%i') AS hora_fin,
+                   CASE
+                       WHEN EXISTS (
+                           SELECT 1
+                           FROM reserva r
+                           WHERE r.id_turno = t.id_turno
+                             AND r.nombre_sala = %s
+                             AND r.edificio = %s
+                             AND r.fecha = %s
+                             AND r.estado IN ('activa', 'finalizada')
+                       ) THEN 1
+                       ELSE 0
+                   END AS reservado
+            FROM turno t
+            ORDER BY t.hora_inicio
+        """
+        return fetch_all(sql, (nombre_sala, edificio, fecha))

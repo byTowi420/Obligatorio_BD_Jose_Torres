@@ -1,0 +1,452 @@
+@page "/Sanciones/ABM"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>ABM Sanciones</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-auto">
+        <label class="form-label">CI Participante</label>
+        <input type="text" class="form-control" @bind="ciParticipanteFiltro" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Desde</label>
+        <input type="date" class="form-control" @bind="desdeFiltro" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Hasta</label>
+        <input type="date" class="form-control" @bind="hastaFiltro" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto align-self-end">
+        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+        <button class="btn btn-secondary ms-2" @onclick="Limpiar" disabled="@(loading)">Limpiar</button>
+    </div>
+    <div class="col-auto align-self-end ms-auto">
+        <button class="btn btn-success" @onclick="MostrarFormularioAlta" disabled="@(loading)">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-plus-circle" viewBox="0 0 16 16">
+                <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/>
+                <path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4"/>
+            </svg>
+            Agregar Sanción
+        </button>
+    </div>
+</div>
+
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped">
+            <thead>
+                <tr>
+                    <SortableTh Display="CI Participante" Key="@nameof(SancionDTO.ci_participante)" State="sort" OnToggle="OnSortToggle" />
+                    <SortableTh Display="Nombre" Key="@nameof(SancionDTO.nombre)" State="sort" OnToggle="OnSortToggle" />
+                    <SortableTh Display="Apellido" Key="@nameof(SancionDTO.apellido)" State="sort" OnToggle="OnSortToggle" />
+                    <SortableTh Display="Fecha Inicio" Key="@nameof(SancionDTO.fecha_inicio)" State="sort" OnToggle="OnSortToggle" />
+                    <SortableTh Display="Fecha Fin" Key="@nameof(SancionDTO.fecha_fin)" State="sort" OnToggle="OnSortToggle" />
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var sancion in SancionesOrdenadas)
+                {
+                    <tr>
+                        <td>@sancion.ci_participante</td>
+                        <td>@sancion.nombre</td>
+                        <td>@sancion.apellido</td>
+                        <td>@sancion.fecha_inicio</td>
+                        <td>@sancion.fecha_fin</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary me-1" @onclick="() => MostrarFormularioEditar(sancion)" title="Editar">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-pencil" viewBox="0 0 16 16">
+                                    <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/>
+                                </svg>
+                            </button>
+                            <button class="btn btn-sm btn-danger" @onclick="() => ConfirmarEliminar(sancion)" title="Eliminar">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash" viewBox="0 0 16 16">
+                                    <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/>
+                                    <path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/>
+                                </svg>
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<!-- Modal para agregar/editar sanción -->
+@if (mostrarModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(esEdicion ? "Editar Sanción" : "Nueva Sanción")</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorModal))
+                    {
+                        <div class="alert alert-danger">@errorModal</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label">Participante *</label>
+                        <select class="form-select" @bind="formSancion.ci_participante" disabled="@(loadingParticipantes || esEdicion)">
+                            <option value="">-- Seleccione --</option>
+                            @foreach (var p in participantes)
+                            {
+                                <option value="@p.ci">@p.nombre @p.apellido (@p.ci)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Fecha Inicio *</label>
+                        <input type="date" class="form-control" @bind="formSancion.fecha_inicio" disabled="@(esEdicion)" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Fecha Fin *</label>
+                        <input type="date" class="form-control" @bind="formSancion.fecha_fin" disabled="@(esEdicion)" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CerrarModal">Cancelar</button>
+                    <button type="button" class="btn btn-primary" @onclick="GuardarSancion" disabled="@(guardando)">
+                        @(guardando ? "Guardando..." : "Guardar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal de confirmación eliminar -->
+@if (mostrarConfirmacion)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirmar Eliminación</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarConfirmacion"></button>
+                </div>
+                <div class="modal-body">
+                    <p>¿Está seguro que desea eliminar la sanción del participante <strong>@sancionAEliminar?.nombre @sancionAEliminar?.apellido</strong>?</p>
+                    <p>Período: @sancionAEliminar?.fecha_inicio al @sancionAEliminar?.fecha_fin</p>
+                    @if (!string.IsNullOrEmpty(errorModal))
+                    {
+                        <div class="alert alert-danger">@errorModal</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CerrarConfirmacion">Cancelar</button>
+                    <button type="button" class="btn btn-danger" @onclick="EliminarSancion" disabled="@(eliminando)">
+                        @(eliminando ? "Eliminando..." : "Eliminar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    public record SancionDTO(string ci_participante, string nombre, string apellido, string fecha_inicio, string fecha_fin);
+    public record ParticipanteDTO(string ci, string nombre, string apellido);
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    public class SancionForm
+    {
+        public string ci_participante { get; set; } = "";
+        public DateTime? fecha_inicio { get; set; }
+        public DateTime? fecha_fin { get; set; }
+        public string ci_participante_old { get; set; } = "";
+        public DateTime? fecha_inicio_old { get; set; }
+        public DateTime? fecha_fin_old { get; set; }
+    }
+
+    bool loading = true;
+    bool loadingParticipantes = false;
+    bool guardando = false;
+    bool eliminando = false;
+    string? error;
+    string? errorModal;
+
+    List<SancionDTO> sanciones = new();
+    List<ParticipanteDTO> participantes = new();
+
+    // Ordenamiento compartido
+    SortState sort = new(nameof(SancionDTO.fecha_inicio), false);
+
+    void OnSortToggle(string _) { StateHasChanged(); }
+
+    List<SancionDTO> SancionesOrdenadas
+    {
+        get
+        {
+            IEnumerable<SancionDTO> ordenadas = sanciones;
+            if (!string.IsNullOrEmpty(sort.Column))
+            {
+                ordenadas = sort.Column switch
+                {
+                    nameof(SancionDTO.ci_participante) => sort.Asc ? sanciones.OrderBy(s => s.ci_participante) : sanciones.OrderByDescending(s => s.ci_participante),
+                    nameof(SancionDTO.nombre) => sort.Asc ? sanciones.OrderBy(s => s.nombre) : sanciones.OrderByDescending(s => s.nombre),
+                    nameof(SancionDTO.apellido) => sort.Asc ? sanciones.OrderBy(s => s.apellido) : sanciones.OrderByDescending(s => s.apellido),
+                    nameof(SancionDTO.fecha_inicio) => sort.Asc ? sanciones.OrderBy(s => s.fecha_inicio) : sanciones.OrderByDescending(s => s.fecha_inicio),
+                    nameof(SancionDTO.fecha_fin) => sort.Asc ? sanciones.OrderBy(s => s.fecha_fin) : sanciones.OrderByDescending(s => s.fecha_fin),
+                    _ => sanciones
+                };
+            }
+            return ordenadas.ToList();
+        }
+    }
+
+    string? ciParticipanteFiltro;
+    DateTime? desdeFiltro;
+    DateTime? hastaFiltro;
+
+    bool mostrarModal = false;
+    bool esEdicion = false;
+    bool mostrarConfirmacion = false;
+    SancionForm formSancion = new();
+    SancionDTO? sancionAEliminar;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarSancionesAsync();
+        await CargarParticipantesAsync();
+    }
+
+    async Task Buscar()
+    {
+        await CargarSancionesAsync();
+    }
+
+    void Limpiar()
+    {
+        ciParticipanteFiltro = null;
+        desdeFiltro = null;
+        hastaFiltro = null;
+        _ = CargarSancionesAsync();
+    }
+
+    async Task CargarSancionesAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var baseUrl = "/Sanciones/ABM/listar";
+            var qs = new Dictionary<string, string?>
+            {
+                ["ci_participante"] = ciParticipanteFiltro,
+                ["desde"] = desdeFiltro?.ToString("yyyy-MM-dd"),
+                ["hasta"] = hastaFiltro?.ToString("yyyy-MM-dd")
+            };
+            var url = QueryHelpers.AddQueryString(baseUrl, qs!);
+            var resp = await http.GetFromJsonAsync<ApiResp<List<SancionDTO>>>(url);
+
+            if (resp is null || resp.ok == false)
+                error = resp?.error ?? "Error al cargar sanciones";
+            else
+                sanciones = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+
+    async Task CargarParticipantesAsync()
+    {
+        loadingParticipantes = true;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var resp = await http.GetFromJsonAsync<ApiResp<List<ParticipanteDTO>>>("/Participantes/listar");
+            if (resp?.ok == true)
+                participantes = resp.data ?? new();
+        }
+        catch { }
+        finally
+        {
+            loadingParticipantes = false;
+        }
+    }
+
+    void MostrarFormularioAlta()
+    {
+        esEdicion = false;
+        errorModal = null;
+        formSancion = new SancionForm
+        {
+            fecha_inicio = DateTime.Today,
+            fecha_fin = DateTime.Today.AddDays(7)
+        };
+        mostrarModal = true;
+    }
+
+    void MostrarFormularioEditar(SancionDTO sancion)
+    {
+        esEdicion = true;
+        errorModal = null;
+        formSancion = new SancionForm
+        {
+            ci_participante = sancion.ci_participante,
+            fecha_inicio = DateTime.Parse(sancion.fecha_inicio),
+            fecha_fin = DateTime.Parse(sancion.fecha_fin),
+            ci_participante_old = sancion.ci_participante,
+            fecha_inicio_old = DateTime.Parse(sancion.fecha_inicio),
+            fecha_fin_old = DateTime.Parse(sancion.fecha_fin)
+        };
+        mostrarModal = true;
+    }
+
+    void CerrarModal()
+    {
+        mostrarModal = false;
+    }
+
+    async Task GuardarSancion()
+    {
+        errorModal = null;
+
+        if (string.IsNullOrWhiteSpace(formSancion.ci_participante))
+        {
+            errorModal = "Debe seleccionar un participante";
+            return;
+        }
+        if (formSancion.fecha_inicio == null)
+        {
+            errorModal = "Fecha inicio es requerida";
+            return;
+        }
+        if (formSancion.fecha_fin == null)
+        {
+            errorModal = "Fecha fin es requerida";
+            return;
+        }
+        if (formSancion.fecha_fin < formSancion.fecha_inicio)
+        {
+            errorModal = "La fecha fin debe ser mayor o igual a la fecha inicio";
+            return;
+        }
+
+        guardando = true;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+
+            ApiResp<object>? resp;
+            if (esEdicion)
+            {
+                var body = new
+                {
+                    ci_old = formSancion.ci_participante_old,
+                    fecha_inicio_old = formSancion.fecha_inicio_old?.ToString("yyyy-MM-dd"),
+                    fecha_fin_old = formSancion.fecha_fin_old?.ToString("yyyy-MM-dd"),
+                    ci_new = formSancion.ci_participante,
+                    fecha_inicio_new = formSancion.fecha_inicio.Value.ToString("yyyy-MM-dd"),
+                    fecha_fin_new = formSancion.fecha_fin.Value.ToString("yyyy-MM-dd")
+                };
+                resp = await http.PutAsJsonAsync("/Sanciones/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
+            }
+            else
+            {
+                var body = new
+                {
+                    ci_participante = formSancion.ci_participante,
+                    fecha_inicio = formSancion.fecha_inicio.Value.ToString("yyyy-MM-dd"),
+                    fecha_fin = formSancion.fecha_fin.Value.ToString("yyyy-MM-dd")
+                };
+                resp = await http.PostAsJsonAsync("/Sanciones/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
+            }
+
+            if (resp?.ok == true)
+            {
+                CerrarModal();
+                await CargarSancionesAsync();
+            }
+            else
+            {
+                errorModal = resp?.error ?? "Error al guardar";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+            StateHasChanged();
+        }
+    }
+
+    void ConfirmarEliminar(SancionDTO sancion)
+    {
+        sancionAEliminar = sancion;
+        errorModal = null;
+        mostrarConfirmacion = true;
+    }
+
+    void CerrarConfirmacion()
+    {
+        mostrarConfirmacion = false;
+        sancionAEliminar = null;
+    }
+
+    async Task EliminarSancion()
+    {
+        if (sancionAEliminar == null) return;
+
+        eliminando = true;
+        errorModal = null;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var resp = await http.DeleteAsync($"/Sanciones/ABM/{sancionAEliminar.ci_participante}/{sancionAEliminar.fecha_inicio}/{sancionAEliminar.fecha_fin}");
+            var result = await resp.Content.ReadFromJsonAsync<ApiResp<object>>();
+
+            if (result?.ok == true)
+            {
+                CerrarConfirmacion();
+                await CargarSancionesAsync();
+            }
+            else
+            {
+                errorModal = result?.error ?? "Error al eliminar";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+        finally
+        {
+            eliminando = false;
+            StateHasChanged();
+        }
+    }
+}

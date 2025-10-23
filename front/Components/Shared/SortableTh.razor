@@ -1,0 +1,27 @@
+@namespace FRONT_BD.Components.Shared
+@using Microsoft.AspNetCore.Components
+
+<th @onclick="OnClick" style="cursor: pointer;">
+    @Display
+    <span style="color: @State?.Color(Key);">@State?.Icon(Key)</span>
+</th>
+
+@code {
+    [Parameter] public string Display { get; set; } = string.Empty;     // Visible header text
+    [Parameter] public string Key { get; set; } = string.Empty;         // Column key used by SortState
+    [Parameter] public SortState? State { get; set; }                   // Shared sort state object
+    [Parameter] public EventCallback<string> OnToggle { get; set; }     // Optional external callback
+
+    private async Task OnClick()
+    {
+        if (State is not null && !string.IsNullOrEmpty(Key))
+        {
+            State.Toggle(Key);
+        }
+        if (OnToggle.HasDelegate)
+        {
+            await OnToggle.InvokeAsync(Key);
+        }
+        StateHasChanged();
+    }
+}

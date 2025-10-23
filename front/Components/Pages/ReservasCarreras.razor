@@ -1,0 +1,179 @@
+@page "/Reservas/Carreras"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>Reservas por Carrera y Facultad</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-auto">
+        <label class="form-label">Nombre Programa</label>
+        <input type="text" class="form-control" @bind="nombrePrograma" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Facultad</label>
+        <input type="text" class="form-control" @bind="facultad" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Desde</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="desde" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Hasta</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="hasta" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Limite</label>
+        <input type="number" class="form-control" min="1" max="100" @bind="limit" @bind:event="oninput" />
+    </div>
+    <div class="col-auto align-self-end">
+        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+        <button class="btn btn-secondary ms-2" @onclick="Resetear" disabled="@(loading)">Limpiar</button>
+    </div>
+</div>
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <SortableTh Display="Programa" Key="@nameof(CarreraDTO.nombre_programa)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Facultad" Key="@nameof(CarreraDTO.facultad)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Reservas" Key="@nameof(CarreraDTO.reservas)" State="sort" OnToggle="OnSortToggle" />
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var t in DatosOrdenados)
+        {
+            <tr>
+                <td>@t.nombre_programa</td>
+                <td>@t.facultad</td>
+                <td>@t.reservas</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    public record CarreraDTO(string nombre_programa, string facultad, int reservas);
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    bool loading = true;
+    string? error;
+    List<CarreraDTO> datos = new();
+
+    // Ordenamiento
+    SortState sort = new(nameof(CarreraDTO.reservas), false);
+    void OnSortToggle(string _) { StateHasChanged(); }
+
+    List<CarreraDTO> DatosOrdenados
+    {
+        get
+        {
+            IEnumerable<CarreraDTO> ordenados = datos;
+            if (!string.IsNullOrEmpty(sort.Column))
+            {
+                ordenados = sort.Column switch
+                {
+                    nameof(CarreraDTO.nombre_programa) => sort.Asc ? datos.OrderBy(d => d.nombre_programa) : datos.OrderByDescending(d => d.nombre_programa),
+                    nameof(CarreraDTO.facultad) => sort.Asc ? datos.OrderBy(d => d.facultad) : datos.OrderByDescending(d => d.facultad),
+                    nameof(CarreraDTO.reservas) => sort.Asc ? datos.OrderBy(d => d.reservas) : datos.OrderByDescending(d => d.reservas),
+                    _ => datos
+                };
+            }
+            return ordenados.ToList();
+        }
+    }
+
+    int limit = 20;
+    DateTime? desde;
+    DateTime? hasta;
+    string? nombrePrograma;
+    string? facultad;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sin fechas predefinidas
+        desde = null;
+        hasta = null;
+        await CargarAsync();
+    }
+
+    async Task Buscar()
+    {
+        error = null;
+
+        if (desde.HasValue && hasta.HasValue && desde > hasta)
+        {
+            error = "La fecha 'Desde' no puede ser mayor que 'Hasta'.";
+            return;
+        }
+
+        await CargarAsync();
+    }
+
+    void Resetear()
+    {
+        // Limpiar filtros sin fechas predefinidas
+        desde = null;
+        hasta = null;
+        limit = 20;
+        nombrePrograma = null;
+        facultad = null;
+
+        _ = CargarAsync();
+    }
+
+    async Task CargarAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+
+            var baseUrl = "/Reservas/Carreras";
+            var qs = new Dictionary<string, string?>
+            {
+                ["limit"] = limit.ToString(),
+                ["desde"] = desde?.ToString("yyyy-MM-dd"),
+                ["hasta"] = hasta?.ToString("yyyy-MM-dd"),
+                ["nombre_programa"] = nombrePrograma,
+                ["facultad"] = facultad
+            };
+            var url = QueryHelpers.AddQueryString(baseUrl, qs!);
+
+            var resp = await http.GetFromJsonAsync<ApiResp<List<CarreraDTO>>>(url);
+
+            if (resp is null || resp.ok == false)
+                error = resp?.error ?? "Error";
+            else
+                datos = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+}

@@ -1,0 +1,213 @@
+@page "/participantes/historial-reservas"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>Historial de reservas por participante</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-auto">
+        <label class="form-label">Nombre</label>
+        <input type="text" class="form-control" @bind="nombre" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Apellido</label>
+        <input type="text" class="form-control" @bind="apellido" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Desde</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="desde" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Hasta</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="hasta" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Límite</label>
+        <input type="number" class="form-control" min="1" max="100" @bind="limit" @bind:event="oninput" />
+    </div>
+    <div class="col-auto align-self-end">
+        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+        <button class="btn btn-secondary ms-2" @onclick="Resetear" disabled="@(loading)">Limpiar</button>
+    </div>
+</div>
+
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <SortableTh Display="CI" Key="@nameof(RegistroDTO.ci)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Nombre" Key="@nameof(RegistroDTO.nombre)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Apellido" Key="@nameof(RegistroDTO.apellido)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="ID Reserva" Key="@nameof(RegistroDTO.id_reserva)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Fecha" Key="@nameof(RegistroDTO.fecha)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Turno" Key="@nameof(RegistroDTO.hora_inicio)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Sala" Key="@nameof(RegistroDTO.nombre_sala)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Edificio" Key="@nameof(RegistroDTO.edificio)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Estado" Key="@nameof(RegistroDTO.estado)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Asistencia" Key="@nameof(RegistroDTO.asistencia)" State="sort" OnToggle="OnSortToggle" />
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var t in RegistrosOrdenados)
+        {
+            <tr>
+                <td>@t.ci</td>
+                <td>@t.nombre</td>
+                <td>@t.apellido</td>
+                <td>@t.id_reserva</td>
+                <td>@t.fecha</td>
+                <td>@t.hora_inicio</td>
+                <td>@t.nombre_sala</td>
+                <td>@t.edificio</td>
+                <td>@t.estado</td>
+                <td>@(t.asistencia == 1 ? "Sí" : "No")</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    // DTO en snake_case para matchear las claves del JSON del backend
+    public record RegistroDTO(
+        string ci,
+        string nombre,
+        string apellido,
+        int asistencia,         // puede venir como 0/1
+        int id_reserva,
+        string fecha,           // "YYYY-MM-DD"
+        string hora_inicio,
+        string nombre_sala,
+        string edificio,
+        string estado
+    );
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    bool loading = true;
+    string? error;
+    List<RegistroDTO> datos = new();
+
+    // Ordenamiento
+    SortState sort = new(nameof(RegistroDTO.fecha), false);
+    void OnSortToggle(string _) { StateHasChanged(); }
+
+    List<RegistroDTO> RegistrosOrdenados
+    {
+        get
+        {
+            IEnumerable<RegistroDTO> ordenados = datos;
+            if (!string.IsNullOrEmpty(sort.Column))
+            {
+                ordenados = sort.Column switch
+                {
+                    nameof(RegistroDTO.ci) => sort.Asc ? datos.OrderBy(d => d.ci) : datos.OrderByDescending(d => d.ci),
+                    nameof(RegistroDTO.nombre) => sort.Asc ? datos.OrderBy(d => d.nombre) : datos.OrderByDescending(d => d.nombre),
+                    nameof(RegistroDTO.apellido) => sort.Asc ? datos.OrderBy(d => d.apellido) : datos.OrderByDescending(d => d.apellido),
+                    nameof(RegistroDTO.id_reserva) => sort.Asc ? datos.OrderBy(d => d.id_reserva) : datos.OrderByDescending(d => d.id_reserva),
+                    nameof(RegistroDTO.fecha) => sort.Asc ? datos.OrderBy(d => d.fecha) : datos.OrderByDescending(d => d.fecha),
+                    nameof(RegistroDTO.hora_inicio) => sort.Asc ? datos.OrderBy(d => d.hora_inicio) : datos.OrderByDescending(d => d.hora_inicio),
+                    nameof(RegistroDTO.nombre_sala) => sort.Asc ? datos.OrderBy(d => d.nombre_sala) : datos.OrderByDescending(d => d.nombre_sala),
+                    nameof(RegistroDTO.edificio) => sort.Asc ? datos.OrderBy(d => d.edificio) : datos.OrderByDescending(d => d.edificio),
+                    nameof(RegistroDTO.estado) => sort.Asc ? datos.OrderBy(d => d.estado) : datos.OrderByDescending(d => d.estado),
+                    nameof(RegistroDTO.asistencia) => sort.Asc ? datos.OrderBy(d => d.asistencia) : datos.OrderByDescending(d => d.asistencia),
+                    _ => datos
+                };
+            }
+            return ordenados.ToList();
+        }
+    }
+
+    // Estado de filtros
+    int limit = 20;
+    string? nombre;
+    string? apellido;
+    DateTime? desde;
+    DateTime? hasta;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sin fechas predefinidas
+        desde = null;
+        hasta = null;
+        await CargarAsync();
+    }
+
+    async Task Buscar()
+    {
+        error = null;
+
+        if (desde.HasValue && hasta.HasValue && desde > hasta)
+        {
+            error = "La fecha 'Desde' no puede ser mayor que 'Hasta'.";
+            return;
+        }
+
+        await CargarAsync();
+    }
+
+    void Resetear()
+    {
+        // Limpiar filtros sin fechas predefinidas
+        desde = null;
+        hasta = null;
+        nombre = null;
+        apellido = null;
+        limit = 20;
+        _ = CargarAsync();
+    }
+
+    async Task CargarAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");   //esto hace un 'new dbcontext?'
+            var baseUrl = "/participantes/historial-reservas";
+
+            var qs = new Dictionary<string, string?> {
+                ["limit"] = limit.ToString(),
+                ["nombre"] = string.IsNullOrWhiteSpace(nombre) ? null : nombre,
+                ["apellido"] = string.IsNullOrWhiteSpace(apellido) ? null : apellido,
+                ["desde"] = desde?.ToString("yyyy-MM-dd"),
+                ["hasta"] = hasta?.ToString("yyyy-MM-dd")
+            };
+
+            var url = QueryHelpers.AddQueryString(baseUrl, qs!);
+
+            var resp = await http.GetFromJsonAsync<ApiResp<List<RegistroDTO>>>(url);
+
+            if (resp is null || resp.ok == false)
+                error = resp?.error ?? "Error";
+            else
+                datos = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+}

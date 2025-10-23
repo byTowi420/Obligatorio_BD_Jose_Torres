@@ -1,0 +1,137 @@
+@page "/Reservas/ratio-uso"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>Ratio de Uso de Reservas</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-auto">
+        <label class="form-label">Desde</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="desde" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Hasta</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="hasta" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto align-self-end">
+        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+        <button class="btn btn-secondary ms-2" @onclick="Resetear" disabled="@(loading)">Limpiar</button>
+    </div>
+</div>
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>% Utilizadas</th>
+                <th>% No Utilizadas</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var t in datos)
+        {
+            <tr>
+                <td>@t.pct_utilizadas</td>
+                <td>@t.pct_no_utilizadas</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    public record RatioDTO(decimal pct_utilizadas, decimal pct_no_utilizadas);
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    bool loading = true;
+    string? error;
+    List<RatioDTO> datos = new();
+
+
+    DateTime? desde;
+    DateTime? hasta;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sin fechas predefinidas
+        desde = null;
+        hasta = null;
+        await CargarAsync();
+    }
+
+    async Task Buscar()
+    {
+        error = null;
+
+        if (desde.HasValue && hasta.HasValue && desde > hasta)
+        {
+            error = "La fecha 'Desde' no puede ser mayor que 'Hasta'.";
+            return;
+        }
+
+        await CargarAsync();
+    }
+
+    void Resetear()
+    {
+        var hoy = DateTime.Today;
+        var primerDia = new DateTime(hoy.Year, hoy.Month, 1);
+        var ultimoDia = primerDia.AddMonths(1).AddDays(-1);
+
+        desde = primerDia;
+        hasta = ultimoDia;
+
+        _ = CargarAsync();
+    }
+
+    async Task CargarAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+
+            var baseUrl = "/Reservas/ratio-uso";
+            var qs = new Dictionary<string, string?>
+            {
+                ["desde"] = desde?.ToString("yyyy-MM-dd"),
+                ["hasta"] = hasta?.ToString("yyyy-MM-dd")
+            };
+            var url = QueryHelpers.AddQueryString(baseUrl, qs!);
+
+            var resp = await http.GetFromJsonAsync<ApiResp<List<RatioDTO>>>(url);
+
+            if (resp is null || resp.ok == false)
+                error = resp?.error ?? "Error";
+            else
+                datos = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+}

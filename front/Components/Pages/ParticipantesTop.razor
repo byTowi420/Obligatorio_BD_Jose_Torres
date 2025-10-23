@@ -1,0 +1,168 @@
+@page "/participantes/Top"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>Top Participantes con más Reservas Efectivas</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-auto">
+        <label class="form-label">Desde</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="desde" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Hasta</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="hasta" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Limite</label>
+        <input type="number" class="form-control" min="1" max="100" @bind="limit" @bind:event="oninput" />
+    </div>
+    <div class="col-auto align-self-end">
+        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+        <button class="btn btn-secondary ms-2" @onclick="Resetear" disabled="@(loading)">Limpiar</button>
+    </div>
+</div>
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <SortableTh Display="CI" Key="@nameof(ParticipanteDTO.ci_participante)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Nombre" Key="@nameof(ParticipanteDTO.nombre)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Apellido" Key="@nameof(ParticipanteDTO.apellido)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Reservas con Asistencia" Key="@nameof(ParticipanteDTO.reservas_con_asistencia)" State="sort" OnToggle="OnSortToggle" />
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var t in DatosOrdenados)
+        {
+            <tr>
+                <td>@t.ci_participante</td>
+                <td>@t.nombre</td>
+                <td>@t.apellido</td>
+                <td>@t.reservas_con_asistencia</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    public record ParticipanteDTO(string ci_participante, string nombre, string apellido, int reservas_con_asistencia);
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    bool loading = true;
+    string? error;
+    List<ParticipanteDTO> datos = new();
+
+    // Ordenamiento
+    SortState sort = new(nameof(ParticipanteDTO.reservas_con_asistencia), false);
+    void OnSortToggle(string _) { StateHasChanged(); }
+
+    List<ParticipanteDTO> DatosOrdenados
+    {
+        get
+        {
+            IEnumerable<ParticipanteDTO> ordenados = datos;
+            if (!string.IsNullOrEmpty(sort.Column))
+            {
+                ordenados = sort.Column switch
+                {
+                    nameof(ParticipanteDTO.ci_participante) => sort.Asc ? datos.OrderBy(d => d.ci_participante) : datos.OrderByDescending(d => d.ci_participante),
+                    nameof(ParticipanteDTO.nombre) => sort.Asc ? datos.OrderBy(d => d.nombre) : datos.OrderByDescending(d => d.nombre),
+                    nameof(ParticipanteDTO.apellido) => sort.Asc ? datos.OrderBy(d => d.apellido) : datos.OrderByDescending(d => d.apellido),
+                    nameof(ParticipanteDTO.reservas_con_asistencia) => sort.Asc ? datos.OrderBy(d => d.reservas_con_asistencia) : datos.OrderByDescending(d => d.reservas_con_asistencia),
+                    _ => datos
+                };
+            }
+            return ordenados.ToList();
+        }
+    }
+
+    int limit = 10;
+    DateTime? desde;
+    DateTime? hasta;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sin fechas predefinidas
+        desde = null;
+        hasta = null;
+        await CargarAsync();
+    }
+
+    async Task Buscar()
+    {
+        error = null;
+
+        if (desde.HasValue && hasta.HasValue && desde > hasta)
+        {
+            error = "La fecha 'Desde' no puede ser mayor que 'Hasta'.";
+            return;
+        }
+
+        await CargarAsync();
+    }
+
+    void Resetear()
+    {
+        // Limpiar fechas sin valores predefinidos
+        desde = null;
+        hasta = null;
+        limit = 10;
+
+        _ = CargarAsync();
+    }
+
+    async Task CargarAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+
+            var baseUrl = "/participantes/Top";
+            var qs = new Dictionary<string, string?>
+            {
+                ["limit"] = limit.ToString(),
+                ["desde"] = desde?.ToString("yyyy-MM-dd"),
+                ["hasta"] = hasta?.ToString("yyyy-MM-dd")
+            };
+            var url = QueryHelpers.AddQueryString(baseUrl, qs!);
+
+            var resp = await http.GetFromJsonAsync<ApiResp<List<ParticipanteDTO>>>(url);
+
+            if (resp is null || resp.ok == false)
+                error = resp?.error ?? "Error";
+            else
+                datos = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+}

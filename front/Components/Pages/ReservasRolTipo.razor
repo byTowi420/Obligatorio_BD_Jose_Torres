@@ -1,0 +1,160 @@
+@page "/Reservas/rol-tipo"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>Reservas y Asistencias por Rol y Tipo de Programa</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-auto">
+        <label class="form-label">Desde</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="desde" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Hasta</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="hasta" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto align-self-end">
+        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+        <button class="btn btn-secondary ms-2" @onclick="Resetear" disabled="@(loading)">Limpiar</button>
+    </div>
+</div>
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <SortableTh Display="Rol" Key="@nameof(RolTipoDTO.rol)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Tipo Programa" Key="@nameof(RolTipoDTO.tipo)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Reservas" Key="@nameof(RolTipoDTO.reservas)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Asistencias" Key="@nameof(RolTipoDTO.asistencias)" State="sort" OnToggle="OnSortToggle" />
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var t in DatosOrdenados)
+        {
+            <tr>
+                <td>@t.rol</td>
+                <td>@t.tipo</td>
+                <td>@t.reservas</td>
+                <td>@t.asistencias</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    public record RolTipoDTO(string rol, string tipo, int reservas, int asistencias);
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    bool loading = true;
+    string? error;
+    List<RolTipoDTO> datos = new();
+
+    // Ordenamiento
+    SortState sort = new(nameof(RolTipoDTO.reservas), false);
+    void OnSortToggle(string _) { StateHasChanged(); }
+
+    List<RolTipoDTO> DatosOrdenados
+    {
+        get
+        {
+            IEnumerable<RolTipoDTO> ordenados = datos;
+            if (!string.IsNullOrEmpty(sort.Column))
+            {
+                ordenados = sort.Column switch
+                {
+                    nameof(RolTipoDTO.rol) => sort.Asc ? datos.OrderBy(d => d.rol) : datos.OrderByDescending(d => d.rol),
+                    nameof(RolTipoDTO.tipo) => sort.Asc ? datos.OrderBy(d => d.tipo) : datos.OrderByDescending(d => d.tipo),
+                    nameof(RolTipoDTO.reservas) => sort.Asc ? datos.OrderBy(d => d.reservas) : datos.OrderByDescending(d => d.reservas),
+                    nameof(RolTipoDTO.asistencias) => sort.Asc ? datos.OrderBy(d => d.asistencias) : datos.OrderByDescending(d => d.asistencias),
+                    _ => datos
+                };
+            }
+            return ordenados.ToList();
+        }
+    }
+
+    DateTime? desde;
+    DateTime? hasta;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sin fechas predefinidas
+        desde = null;
+        hasta = null;
+        await CargarAsync();
+    }
+
+    async Task Buscar()
+    {
+        error = null;
+
+        if (desde.HasValue && hasta.HasValue && desde > hasta)
+        {
+            error = "La fecha 'Desde' no puede ser mayor que 'Hasta'.";
+            return;
+        }
+
+        await CargarAsync();
+    }
+
+    void Resetear()
+    {
+        // Limpiar filtros sin fechas predefinidas
+        desde = null;
+        hasta = null;
+        _ = CargarAsync();
+    }
+
+    async Task CargarAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+
+            var baseUrl = "/Reservas/rol-tipo";
+            var qs = new Dictionary<string, string?>
+            {
+                ["desde"] = desde?.ToString("yyyy-MM-dd"),
+                ["hasta"] = hasta?.ToString("yyyy-MM-dd")
+            };
+            var url = QueryHelpers.AddQueryString(baseUrl, qs!);
+
+            var resp = await http.GetFromJsonAsync<ApiResp<List<RolTipoDTO>>>(url);
+
+            if (resp is null || resp.ok == false)
+                error = resp?.error ?? "Error";
+            else
+                datos = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+}

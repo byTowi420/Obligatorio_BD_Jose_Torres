@@ -1,0 +1,454 @@
+@page "/Salas/ABM"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>Administrar Salas</h3>
+
+<div class="d-flex justify-content-between align-items-start mb-3">
+    <div class="row g-2">
+        <div class="col-auto">
+            <label class="form-label">Nombre Sala</label>
+            <input type="text" class="form-control" @bind="filtroNombreSala" @bind:event="oninput" placeholder="Opcional" />
+        </div>
+        <div class="col-auto">
+            <label class="form-label">Edificio</label>
+            <input type="text" class="form-control" @bind="filtroEdificio" @bind:event="oninput" placeholder="Opcional" />
+        </div>
+        <div class="col-auto">
+            <label class="form-label">Tipo Sala</label>
+            <select class="form-select" @bind="filtroTipoSala">
+                <option value="">Todos</option>
+                <option value="libre">Libre</option>
+                <option value="posgrado">Posgrado</option>
+                <option value="docente">Docente</option>
+            </select>
+        </div>
+        <div class="col-auto align-self-end">
+            <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+            <button class="btn btn-secondary ms-2" @onclick="Limpiar" disabled="@(loading)">Limpiar</button>
+        </div>
+    </div>
+
+    <button class="btn btn-success" @onclick="MostrarFormularioAlta" disabled="@(loading)">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-plus-circle" viewBox="0 0 16 16">
+            <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/>
+            <path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4z"/>
+        </svg>
+        Agregar Sala
+    </button>
+</div>
+
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <SortableTh Display="Nombre Sala" Key="@nameof(SalaDTO.nombre_sala)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Edificio" Key="@nameof(SalaDTO.edificio)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Capacidad" Key="@nameof(SalaDTO.capacidad)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Tipo" Key="@nameof(SalaDTO.tipo_sala)" State="sort" OnToggle="OnSortToggle" />
+                <th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var sala in SalasOrdenadas)
+        {
+            <tr>
+                <td>@sala.nombre_sala</td>
+                <td>@sala.edificio</td>
+                <td>@sala.capacidad</td>
+                <td>@sala.tipo_sala</td>
+                <td>
+                    <button class="btn btn-sm btn-primary me-1" @onclick="() => MostrarFormularioEditar(sala)" title="Editar">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                            <path d="M15.502 1.94a.5.5 0 0 1 0 .706L14.459 3.69l-2-2L13.502.646a.5.5 0 0 1 .707 0l1.293 1.293zm-1.75 2.456-2-2L4.939 9.21a.5.5 0 0 0-.121.196l-.805 2.414a.25.25 0 0 0 .316.316l2.414-.805a.5.5 0 0 0 .196-.12l6.813-6.814z"/>
+                            <path fill-rule="evenodd" d="M1 13.5A1.5 1.5 0 0 0 2.5 15h11a1.5 1.5 0 0 0 1.5-1.5v-6a.5.5 0 0 0-1 0v6a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5H9a.5.5 0 0 0 0-1H2.5A1.5 1.5 0 0 0 1 2.5v11z"/>
+                        </svg>
+                    </button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => ConfirmarEliminar(sala)" title="Eliminar">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                            <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z"/>
+                            <path fill-rule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3V2h11v1h-11z"/>
+                        </svg>
+                    </button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@* Modal para Alta/Edición *@
+@if (mostrarModal)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(esEdicion ? "Editar Sala" : "Agregar Sala")</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorModal))
+                    {
+                        <div class="alert alert-danger">@errorModal</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label">Nombre Sala *</label>
+                        <input type="text" class="form-control" @bind="formNombreSala" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Edificio *</label>
+                        <select class="form-select" @bind="formEdificio">
+                            <option value="">Seleccione...</option>
+                            @foreach (var edificio in edificios)
+                            {
+                                <option value="@edificio.nombre_edificio">@edificio.nombre_edificio</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Capacidad *</label>
+                        <input type="number" class="form-control" @bind="formCapacidad" min="1" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Tipo Sala *</label>
+                        <select class="form-select" @bind="formTipoSala">
+                            <option value="">Seleccione...</option>
+                            <option value="libre">Libre</option>
+                            <option value="posgrado">Posgrado</option>
+                            <option value="docente">Docente</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CerrarModal">Cancelar</button>
+                    <button type="button" class="btn btn-primary" @onclick="GuardarSala" disabled="@(guardando)">
+                        @(guardando ? "Guardando..." : "Guardar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Modal de confirmación para eliminar *@
+@if (mostrarModalEliminar)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirmar Eliminación</h5>
+                    <button type="button" class="btn-close" @onclick="CancelarEliminar"></button>
+                </div>
+                <div class="modal-body">
+                    <p>¿Está seguro que desea eliminar la sala <strong>@salaAEliminar?.nombre_sala</strong> del edificio <strong>@salaAEliminar?.edificio</strong>?</p>
+                    @if (!string.IsNullOrEmpty(errorModal))
+                    {
+                        <div class="alert alert-danger">@errorModal</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CancelarEliminar">Cancelar</button>
+                    <button type="button" class="btn btn-danger" @onclick="EliminarSala" disabled="@(eliminando)">
+                        @(eliminando ? "Eliminando..." : "Eliminar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    public record SalaDTO(string nombre_sala, string edificio, int capacidad, string tipo_sala);
+    public record EdificioDTO(string nombre_edificio, string direccion, string departamento);
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    bool loading = true;
+    bool guardando = false;
+    bool eliminando = false;
+    string? error;
+    string? errorModal;
+    List<SalaDTO> salas = new();
+    List<EdificioDTO> edificios = new();
+
+    // Ordenamiento
+    SortState sort = new(nameof(SalaDTO.nombre_sala), true);
+
+    void OnSortToggle(string _) { StateHasChanged(); }
+
+    // Filtros
+    string? filtroNombreSala;
+    string? filtroEdificio;
+    string? filtroTipoSala;
+
+    // Modal
+    bool mostrarModal = false;
+    bool mostrarModalEliminar = false;
+    bool esEdicion = false;
+    string? formNombreSala;
+    string? formEdificio;
+    int? formCapacidad;
+    string? formTipoSala;
+
+    // Para edición
+    string? nombreSalaOriginal;
+    string? edificioOriginal;
+
+    // Para eliminación
+    SalaDTO? salaAEliminar;
+
+    List<SalaDTO> SalasOrdenadas
+    {
+        get
+        {
+            IEnumerable<SalaDTO> ordenadas = salas;
+
+            if (!string.IsNullOrEmpty(sort.Column))
+            {
+                ordenadas = sort.Column switch
+                {
+                    nameof(SalaDTO.nombre_sala) => sort.Asc ? salas.OrderBy(s => s.nombre_sala) : salas.OrderByDescending(s => s.nombre_sala),
+                    nameof(SalaDTO.edificio) => sort.Asc ? salas.OrderBy(s => s.edificio) : salas.OrderByDescending(s => s.edificio),
+                    nameof(SalaDTO.capacidad) => sort.Asc ? salas.OrderBy(s => s.capacidad) : salas.OrderByDescending(s => s.capacidad),
+                    nameof(SalaDTO.tipo_sala) => sort.Asc ? salas.OrderBy(s => s.tipo_sala) : salas.OrderByDescending(s => s.tipo_sala),
+                    _ => salas.OrderBy(s => s.nombre_sala)
+                };
+            }
+
+            return ordenadas.ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarEdificios();
+        await CargarSalas();
+    }
+
+    async Task CargarEdificios()
+    {
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var resp = await http.GetFromJsonAsync<ApiResp<List<EdificioDTO>>>("/Edificios/listar");
+
+            if (resp?.ok == true)
+                edificios = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = $"Error cargando edificios: {ex.Message}";
+        }
+    }
+
+    async Task Buscar() => await CargarSalas();
+
+    void Limpiar()
+    {
+        filtroNombreSala = null;
+        filtroEdificio = null;
+        filtroTipoSala = null;
+        _ = CargarSalas();
+    }
+
+    async Task CargarSalas()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var qs = new Dictionary<string, string?>
+            {
+                ["nombre_sala"] = filtroNombreSala,
+                ["edificio"] = filtroEdificio,
+                ["tipo_sala"] = filtroTipoSala
+            };
+            var url = QueryHelpers.AddQueryString("/Salas/ABM/listar", qs!);
+            var resp = await http.GetFromJsonAsync<ApiResp<List<SalaDTO>>>(url);
+
+            if (resp?.ok == true)
+                salas = resp.data ?? new();
+            else
+                error = resp?.error ?? "Error al cargar salas";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    void MostrarFormularioAlta()
+    {
+        esEdicion = false;
+        formNombreSala = null;
+        formEdificio = null;
+        formCapacidad = null;
+        formTipoSala = null;
+        errorModal = null;
+        mostrarModal = true;
+    }
+
+    void MostrarFormularioEditar(SalaDTO sala)
+    {
+        esEdicion = true;
+        nombreSalaOriginal = sala.nombre_sala;
+        edificioOriginal = sala.edificio;
+        formNombreSala = sala.nombre_sala;
+        formEdificio = sala.edificio;
+        formCapacidad = sala.capacidad;
+        formTipoSala = sala.tipo_sala;
+        errorModal = null;
+        mostrarModal = true;
+    }
+
+    void CerrarModal()
+    {
+        mostrarModal = false;
+        errorModal = null;
+    }
+
+    async Task GuardarSala()
+    {
+        errorModal = null;
+
+        if (string.IsNullOrWhiteSpace(formNombreSala) || string.IsNullOrWhiteSpace(formEdificio) ||
+            !formCapacidad.HasValue || string.IsNullOrWhiteSpace(formTipoSala))
+        {
+            errorModal = "Todos los campos son requeridos";
+            return;
+        }
+
+        if (formCapacidad <= 0)
+        {
+            errorModal = "La capacidad debe ser mayor a 0";
+            return;
+        }
+
+        guardando = true;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+
+            if (esEdicion)
+            {
+                var body = new
+                {
+                    nombre_sala_old = nombreSalaOriginal,
+                    edificio_old = edificioOriginal,
+                    nombre_sala_new = formNombreSala,
+                    edificio_new = formEdificio,
+                    capacidad = formCapacidad,
+                    tipo_sala = formTipoSala
+                };
+                var resp = await http.PutAsJsonAsync("/Salas/ABM", body);
+                var result = await resp.Content.ReadFromJsonAsync<ApiResp<object>>();
+
+                if (result?.ok == true)
+                {
+                    CerrarModal();
+                    await CargarSalas();
+                }
+                else
+                    errorModal = result?.error ?? "Error al actualizar sala";
+            }
+            else
+            {
+                var body = new
+                {
+                    nombre_sala = formNombreSala,
+                    edificio = formEdificio,
+                    capacidad = formCapacidad,
+                    tipo_sala = formTipoSala
+                };
+                var resp = await http.PostAsJsonAsync("/Salas/ABM", body);
+                var result = await resp.Content.ReadFromJsonAsync<ApiResp<object>>();
+
+                if (result?.ok == true)
+                {
+                    CerrarModal();
+                    await CargarSalas();
+                }
+                else
+                    errorModal = result?.error ?? "Error al crear sala";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    void ConfirmarEliminar(SalaDTO sala)
+    {
+        salaAEliminar = sala;
+        errorModal = null;
+        mostrarModalEliminar = true;
+    }
+
+    void CancelarEliminar()
+    {
+        mostrarModalEliminar = false;
+        salaAEliminar = null;
+        errorModal = null;
+    }
+
+    async Task EliminarSala()
+    {
+        if (salaAEliminar == null) return;
+
+        errorModal = null;
+        eliminando = true;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var resp = await http.DeleteAsync($"/Salas/ABM/{salaAEliminar.nombre_sala}/{salaAEliminar.edificio}");
+            var result = await resp.Content.ReadFromJsonAsync<ApiResp<object>>();
+
+            if (result?.ok == true)
+            {
+                CancelarEliminar();
+                await CargarSalas();
+            }
+            else
+                errorModal = result?.error ?? "Error al eliminar sala";
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+        finally
+        {
+            eliminando = false;
+        }
+    }
+}

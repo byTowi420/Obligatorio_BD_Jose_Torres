@@ -1,0 +1,186 @@
+@page "/Salas/top"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>Salas más reservadas</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-auto">
+        <label class="form-label">Nombre Sala</label>
+        <input type="text" class="form-control" @bind="nombreSala" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Edificio</label>
+        <input type="text" class="form-control" @bind="edificio" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Desde</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="desde" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Hasta</label>
+        <input type="date" class="form-control" placeholder="dd/mm/aaaa" @bind="hasta" @bind:format="yyyy-MM-dd" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Limite</label>
+        <input type="number" class="form-control" min="1" max="100" @bind="limit" @bind:event="oninput" />
+    </div>
+    <div class="col-auto align-self-end">
+        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+        <button class="btn btn-secondary ms-2" @onclick="Resetear" disabled="@(loading)">Limpiar</button>
+    </div>
+</div>
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <SortableTh Display="Nombre Sala" Key="@nameof(TurnoDTO.nombre_sala)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Edificio" Key="@nameof(TurnoDTO.edificio)" State="sort" OnToggle="OnSortToggle" />
+                <SortableTh Display="Reservas" Key="@nameof(TurnoDTO.cantidad)" State="sort" OnToggle="OnSortToggle" />
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var t in DatosOrdenados)
+        {
+            <tr>
+                <td>@t.nombre_sala</td>
+                <td>@t.edificio</td>
+                <td>@t.cantidad</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    // DTO en snake_case para matchear el JSON actual
+    public record TurnoDTO(string nombre_sala, string edificio, int cantidad);
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    bool loading = true;
+    string? error;
+    List<TurnoDTO> datos = new();
+
+    // Ordenamiento
+    SortState sort = new(nameof(TurnoDTO.cantidad), false);
+    void OnSortToggle(string _) { StateHasChanged(); }
+
+    List<TurnoDTO> DatosOrdenados
+    {
+        get
+        {
+            IEnumerable<TurnoDTO> ordenados = datos;
+            if (!string.IsNullOrEmpty(sort.Column))
+            {
+                ordenados = sort.Column switch
+                {
+                    nameof(TurnoDTO.nombre_sala) => sort.Asc ? datos.OrderBy(d => d.nombre_sala) : datos.OrderByDescending(d => d.nombre_sala),
+                    nameof(TurnoDTO.edificio) => sort.Asc ? datos.OrderBy(d => d.edificio) : datos.OrderByDescending(d => d.edificio),
+                    nameof(TurnoDTO.cantidad) => sort.Asc ? datos.OrderBy(d => d.cantidad) : datos.OrderByDescending(d => d.cantidad),
+                    _ => datos
+                };
+            }
+            return ordenados.ToList();
+        }
+    }
+
+    // Estado de filtros
+    int limit = 20;
+    // Guardamos fechas como DateTime? y formateamos al enviar
+    DateTime? desde;
+    DateTime? hasta;
+    string? nombreSala;
+    string? edificio;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sin fechas predefinidas
+        desde = null;
+        hasta = null;
+
+        await CargarAsync();
+    }
+
+    async Task Buscar()
+    {
+        error = null;
+
+        if (desde.HasValue && hasta.HasValue && desde > hasta)
+        {
+            error = "La fecha 'Desde' no puede ser mayor que 'Hasta'.";
+            return;
+        }
+
+        await CargarAsync();
+    }
+
+    void Resetear()
+    {
+        // Limpiar fechas sin valores predefinidos
+        desde = null;
+        hasta = null;
+        limit = 20;
+        nombreSala = null;
+        edificio = null;
+
+        _ = CargarAsync(); // fire-and-forget UI
+    }
+
+    async Task CargarAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+
+            // Construimos la query string de forma segura
+            var baseUrl = "/Salas/top";
+            var qs = new Dictionary<string, string?>
+            {
+                ["limit"] = limit.ToString(),
+                ["desde"] = desde?.ToString("yyyy-MM-dd"),
+                ["hasta"] = hasta?.ToString("yyyy-MM-dd"),
+                ["nombre_sala"] = nombreSala,
+                ["edificio"] = edificio
+            };
+            var url = QueryHelpers.AddQueryString(baseUrl, qs!);
+
+            var resp = await http.GetFromJsonAsync<ApiResp<List<TurnoDTO>>>(url);
+
+            if (resp is null || resp.ok == false)
+                error = resp?.error ?? "Error";
+            else
+                datos = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+}
+
+

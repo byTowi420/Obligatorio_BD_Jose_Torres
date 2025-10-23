@@ -1,0 +1,419 @@
+@page "/Participantes/ABM"
+@using Microsoft.AspNetCore.WebUtilities
+@inject IHttpClientFactory HttpFactory
+
+<h3>ABM Participantes</h3>
+
+<div class="row g-2 mb-3">
+    <div class="col-auto">
+        <label class="form-label">Nombre</label>
+        <input type="text" class="form-control" @bind="nombreFiltro" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Apellido</label>
+        <input type="text" class="form-control" @bind="apellidoFiltro" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto align-self-end">
+        <button class="btn btn-primary" @onclick="Buscar" disabled="@(loading)">Buscar</button>
+        <button class="btn btn-secondary ms-2" @onclick="Limpiar" disabled="@(loading)">Limpiar</button>
+    </div>
+    <div class="col-auto align-self-end ms-auto">
+        <button class="btn btn-success" @onclick="MostrarFormularioAlta" disabled="@(loading)">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-plus-circle" viewBox="0 0 16 16">
+                <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/>
+                <path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4"/>
+            </svg>
+            Agregar Participante
+        </button>
+    </div>
+</div>
+
+@if (loading)
+{
+    <p>Cargando...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped">
+            <thead>
+                <tr>
+                    <SortableTh Display="CI" Key="@nameof(ParticipanteDTO.ci)" State="sort" OnToggle="OnSortToggle" />
+                    <SortableTh Display="Nombre" Key="@nameof(ParticipanteDTO.nombre)" State="sort" OnToggle="OnSortToggle" />
+                    <SortableTh Display="Apellido" Key="@nameof(ParticipanteDTO.apellido)" State="sort" OnToggle="OnSortToggle" />
+                    <SortableTh Display="Email" Key="@nameof(ParticipanteDTO.email)" State="sort" OnToggle="OnSortToggle" />
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var participante in ParticipantesOrdenados)
+                {
+                    <tr>
+                        <td>@participante.ci</td>
+                        <td>@participante.nombre</td>
+                        <td>@participante.apellido</td>
+                        <td>@participante.email</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary me-1" @onclick="() => MostrarFormularioEditar(participante)" title="Editar">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-pencil" viewBox="0 0 16 16">
+                                    <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/>
+                                </svg>
+                            </button>
+                            <button class="btn btn-sm btn-danger" @onclick="() => ConfirmarEliminar(participante)" title="Eliminar">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash" viewBox="0 0 16 16">
+                                    <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/>
+                                    <path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/>
+                                </svg>
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<!-- Modal para agregar/editar participante -->
+@if (mostrarModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(esEdicion ? "Editar Participante" : "Nuevo Participante")</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(errorModal))
+                    {
+                        <div class="alert alert-danger">@errorModal</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label">CI *</label>
+                        <input type="text" class="form-control" @bind="formParticipante.ci" disabled="@(esEdicion)" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Nombre *</label>
+                        <input type="text" class="form-control" @bind="formParticipante.nombre" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Apellido *</label>
+                        <input type="text" class="form-control" @bind="formParticipante.apellido" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Email *</label>
+                        <input type="email" class="form-control" @bind="formParticipante.email" disabled="@(esEdicion)" />
+                        <small class="text-muted">El email debe existir en la tabla login</small>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CerrarModal">Cancelar</button>
+                    <button type="button" class="btn btn-primary" @onclick="GuardarParticipante" disabled="@(guardando)">
+                        @(guardando ? "Guardando..." : "Guardar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal de confirmación eliminar -->
+@if (mostrarConfirmacion)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirmar Eliminación</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarConfirmacion"></button>
+                </div>
+                <div class="modal-body">
+                    <p>¿Está seguro que desea eliminar al participante <strong>@participanteAEliminar?.nombre @participanteAEliminar?.apellido</strong> (CI: @participanteAEliminar?.ci)?</p>
+                    @if (!string.IsNullOrEmpty(errorModal))
+                    {
+                        <div class="alert alert-danger">@errorModal</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CerrarConfirmacion">Cancelar</button>
+                    <button type="button" class="btn btn-danger" @onclick="EliminarParticipante" disabled="@(eliminando)">
+                        @(eliminando ? "Eliminando..." : "Eliminar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    public record ParticipanteDTO(string ci, string nombre, string apellido, string email);
+
+    public class ApiResp<T>
+    {
+        public bool ok { get; set; }
+        public T? data { get; set; }
+        public string? error { get; set; }
+        public Meta? meta { get; set; }
+    }
+    public class Meta { public int count { get; set; } }
+
+    public class ParticipanteForm
+    {
+        public string ci { get; set; } = "";
+        public string nombre { get; set; } = "";
+        public string apellido { get; set; } = "";
+        public string email { get; set; } = "";
+    }
+
+    bool loading = true;
+    bool guardando = false;
+    bool eliminando = false;
+    string? error;
+    string? errorModal;
+
+    List<ParticipanteDTO> participantes = new();
+
+    // Ordenamiento
+    SortState sort = new(nameof(ParticipanteDTO.apellido), true);
+
+    void OnSortToggle(string _) { StateHasChanged(); }
+
+    string? nombreFiltro;
+    string? apellidoFiltro;
+
+    bool mostrarModal = false;
+    bool esEdicion = false;
+    bool mostrarConfirmacion = false;
+    ParticipanteForm formParticipante = new();
+    ParticipanteDTO? participanteAEliminar;
+
+    List<ParticipanteDTO> ParticipantesOrdenados
+    {
+        get
+        {
+            IEnumerable<ParticipanteDTO> ordenados = participantes;
+
+            if (!string.IsNullOrEmpty(sort.Column))
+            {
+                ordenados = sort.Column switch
+                {
+                    nameof(ParticipanteDTO.ci) => sort.Asc ? participantes.OrderBy(p => p.ci) : participantes.OrderByDescending(p => p.ci),
+                    nameof(ParticipanteDTO.nombre) => sort.Asc ? participantes.OrderBy(p => p.nombre) : participantes.OrderByDescending(p => p.nombre),
+                    nameof(ParticipanteDTO.apellido) => sort.Asc ? participantes.OrderBy(p => p.apellido) : participantes.OrderByDescending(p => p.apellido),
+                    nameof(ParticipanteDTO.email) => sort.Asc ? participantes.OrderBy(p => p.email) : participantes.OrderByDescending(p => p.email),
+                    _ => participantes.OrderBy(p => p.apellido)
+                };
+            }
+
+            return ordenados.ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarParticipantesAsync();
+    }
+
+    async Task Buscar()
+    {
+        await CargarParticipantesAsync();
+    }
+
+    void Limpiar()
+    {
+        nombreFiltro = null;
+        apellidoFiltro = null;
+        _ = CargarParticipantesAsync();
+    }
+
+    async Task CargarParticipantesAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var baseUrl = "/Participantes/ABM/listar";
+            var qs = new Dictionary<string, string?>
+            {
+                ["nombre"] = nombreFiltro,
+                ["apellido"] = apellidoFiltro
+            };
+            var url = QueryHelpers.AddQueryString(baseUrl, qs!);
+            var resp = await http.GetFromJsonAsync<ApiResp<List<ParticipanteDTO>>>(url);
+
+            if (resp is null || resp.ok == false)
+                error = resp?.error ?? "Error al cargar participantes";
+            else
+                participantes = resp.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+
+    void MostrarFormularioAlta()
+    {
+        esEdicion = false;
+        errorModal = null;
+        formParticipante = new ParticipanteForm();
+        mostrarModal = true;
+    }
+
+    async Task MostrarFormularioEditar(ParticipanteDTO participante)
+    {
+        esEdicion = true;
+        errorModal = null;
+
+        // Cargar datos completos del participante
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var resp = await http.GetFromJsonAsync<ApiResp<Dictionary<string, object>>>($"/Participantes/ABM/{participante.ci}");
+            if (resp?.ok == true && resp.data != null)
+            {
+                formParticipante = new ParticipanteForm
+                {
+                    ci = resp.data["ci"]?.ToString() ?? "",
+                    nombre = resp.data["nombre"]?.ToString() ?? "",
+                    apellido = resp.data["apellido"]?.ToString() ?? "",
+                    email = resp.data["email"]?.ToString() ?? ""
+                };
+                mostrarModal = true;
+            }
+            else
+            {
+                errorModal = resp?.error ?? "Error al cargar participante";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+    }
+
+    void CerrarModal()
+    {
+        mostrarModal = false;
+    }
+
+    async Task GuardarParticipante()
+    {
+        errorModal = null;
+
+        if (string.IsNullOrWhiteSpace(formParticipante.ci))
+        {
+            errorModal = "CI es requerido";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(formParticipante.nombre))
+        {
+            errorModal = "Nombre es requerido";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(formParticipante.apellido))
+        {
+            errorModal = "Apellido es requerido";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(formParticipante.email))
+        {
+            errorModal = "Email es requerido";
+            return;
+        }
+
+        guardando = true;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var body = new
+            {
+                ci = formParticipante.ci,
+                nombre = formParticipante.nombre,
+                apellido = formParticipante.apellido,
+                email = formParticipante.email
+            };
+
+            ApiResp<object>? resp;
+            if (esEdicion)
+                resp = await http.PutAsJsonAsync("/Participantes/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
+            else
+                resp = await http.PostAsJsonAsync("/Participantes/ABM", body).Result.Content.ReadFromJsonAsync<ApiResp<object>>();
+
+            if (resp?.ok == true)
+            {
+                CerrarModal();
+                await CargarParticipantesAsync();
+            }
+            else
+            {
+                errorModal = resp?.error ?? "Error al guardar";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+            StateHasChanged();
+        }
+    }
+
+    void ConfirmarEliminar(ParticipanteDTO participante)
+    {
+        participanteAEliminar = participante;
+        errorModal = null;
+        mostrarConfirmacion = true;
+    }
+
+    void CerrarConfirmacion()
+    {
+        mostrarConfirmacion = false;
+        participanteAEliminar = null;
+    }
+
+    async Task EliminarParticipante()
+    {
+        if (participanteAEliminar == null) return;
+
+        eliminando = true;
+        errorModal = null;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var resp = await http.DeleteAsync($"/Participantes/ABM/{participanteAEliminar.ci}");
+            var result = await resp.Content.ReadFromJsonAsync<ApiResp<object>>();
+
+            if (result?.ok == true)
+            {
+                CerrarConfirmacion();
+                await CargarParticipantesAsync();
+            }
+            else
+            {
+                errorModal = result?.error ?? "Error al eliminar";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+        finally
+        {
+            eliminando = false;
+            StateHasChanged();
+        }
+    }
+}
