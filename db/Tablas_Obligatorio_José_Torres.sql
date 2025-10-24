@@ -1,3 +1,20 @@
+SET FOREIGN_KEY_CHECKS = 0;
+
+DROP TABLE IF EXISTS
+  `reserva_participante`,
+  `sancion_participante`,
+  `reserva`,
+  `turno`,
+  `sala`,
+  `participante_programa_academico`,
+  `programa_academico`,
+  `participante`,
+  `facultad`,
+  `edificio`,
+  `login`;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
 CREATE TABLE login(
     correo varchar(80) NOT NULL ,
     contrasenia varchar(255) not null ,
@@ -9,8 +26,7 @@ CREATE TABLE participante(
     nombre varchar(30) not null ,
     apellido varchar(30) not null ,
     email varchar(80) unique not null ,
-    primary key (ci),
-    foreign key (email) references login(correo)
+    primary key (ci)
 )ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 create table facultad(

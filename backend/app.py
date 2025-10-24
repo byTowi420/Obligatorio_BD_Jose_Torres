@@ -736,6 +736,7 @@ def get_historial_participante():
     fecha_desde = parse_date(fecha_desde_raw)
     fecha_hasta = parse_date(fecha_hasta_raw)
 
+    ci_like = to_like(request.args.get("ci"))
     nombre_like = to_like(request.args.get("nombre"))
     apellido_like = to_like(request.args.get("apellido"))
 
@@ -757,6 +758,7 @@ def get_historial_participante():
 
     data = query_historial_reservas_participante(
         limit=limit,
+        ci=ci_like,
         nombre=nombre_like,
         apellido=apellido_like,
         fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
@@ -793,6 +795,7 @@ def get_historial_sanciones():
     fecha_desde = parse_date(fecha_desde_raw)
     fecha_hasta = parse_date(fecha_hasta_raw)
 
+    ci_like = to_like(request.args.get("ci"))
     nombre_like = to_like(request.args.get("nombre"))
     apellido_like = to_like(request.args.get("apellido"))
 
@@ -816,6 +819,7 @@ def get_historial_sanciones():
         top=top,
         fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
         fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+        ci=ci_like,
         nombre=nombre_like,
         apellido=apellido_like
     )
@@ -1731,14 +1735,18 @@ def get_listar_sanciones_abm():
         return f"%{value.strip()}%"
 
     ci_participante = request.args.get("ci_participante")
+    nombre = request.args.get("nombre")
+    apellido = request.args.get("apellido")
     fecha_desde = request.args.get("desde")
     fecha_hasta = request.args.get("hasta")
 
     # Aplicar LIKE pattern
     ci_participante = to_like(ci_participante)
+    nombre = to_like(nombre)
+    apellido = to_like(apellido)
 
     try:
-        rows = query_listar_sanciones_abm(ci_participante, fecha_desde, fecha_hasta)
+        rows = query_listar_sanciones_abm(ci_participante, nombre, apellido, fecha_desde, fecha_hasta)
         return {
             "ok": True,
             "data": rows,
@@ -1945,13 +1953,20 @@ def put_sancion():
 @app.delete("/Sanciones/ABM/<ci>/<fecha_inicio>/<fecha_fin>")
 def delete_sancion(ci, fecha_inicio, fecha_fin):
     try:
-        query_eliminar_sancion(ci, fecha_inicio, fecha_fin)
+        filas = query_eliminar_sancion(ci, fecha_inicio, fecha_fin)
+        if filas > 0:
+            return {
+                "ok": True,
+                "data": {"ci_participante": ci, "fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
+                "error": None,
+                "meta": None
+            }, 200
         return {
-            "ok": True,
-            "data": {"ci_participante": ci, "fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
-            "error": None,
+            "ok": False,
+            "data": None,
+            "error": "Sanci\u00f3n no encontrada",
             "meta": None
-        }, 200
+        }, 404
     except Exception as e:
         return {
             "ok": False,

@@ -315,22 +315,29 @@ def query_login_obtener(correo):
 # ==================== SANCIONES ====================
 
 # Listar todas las sanciones con filtros
-def query_listar_sanciones_abm(ci_participante=None, fecha_desde=None, fecha_hasta=None):
+def query_listar_sanciones_abm(ci_participante=None, nombre=None, apellido=None, fecha_desde=None, fecha_hasta=None):
     ci_participante = ci_participante if ci_participante else '%'
+    nombre = nombre if nombre else '%'
+    apellido = apellido if apellido else '%'
     fecha_desde = fecha_desde or "2000-01-01"
     fecha_hasta = fecha_hasta or "2030-12-31"
 
     sql = """
-        SELECT sp.ci_participante, p.nombre, p.apellido,
-               sp.fecha_inicio, sp.fecha_fin
+        SELECT sp.ci_participante,
+               p.nombre,
+               p.apellido,
+               DATE_FORMAT(sp.fecha_inicio, '%Y-%m-%d') AS fecha_inicio,
+               DATE_FORMAT(sp.fecha_fin, '%Y-%m-%d') AS fecha_fin
         FROM sancion_participante sp
         JOIN participante p ON sp.ci_participante = p.ci
         WHERE sp.ci_participante LIKE %s
+          AND p.nombre LIKE %s
+          AND p.apellido LIKE %s
           AND sp.fecha_inicio <= %s
           AND sp.fecha_fin >= %s
         ORDER BY sp.fecha_inicio DESC, p.apellido, p.nombre
     """
-    return fetch_all(sql, (ci_participante, fecha_hasta, fecha_desde))
+    return fetch_all(sql, (ci_participante, nombre, apellido, fecha_hasta, fecha_desde))
 
 # Obtener una sanción específica
 def query_obtener_sancion(ci_participante, fecha_inicio, fecha_fin):

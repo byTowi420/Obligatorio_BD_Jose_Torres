@@ -1,5 +1,6 @@
 @page "/Sanciones/ABM"
 @using Microsoft.AspNetCore.WebUtilities
+@using System.Globalization
 @inject IHttpClientFactory HttpFactory
 
 <h3>ABM Sanciones</h3>
@@ -8,6 +9,14 @@
     <div class="col-auto">
         <label class="form-label">CI Participante</label>
         <input type="text" class="form-control" @bind="ciParticipanteFiltro" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Nombre</label>
+        <input type="text" class="form-control" @bind="nombreFiltro" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label">Apellido</label>
+        <input type="text" class="form-control" @bind="apellidoFiltro" @bind:event="oninput" placeholder="Opcional" />
     </div>
     <div class="col-auto">
         <label class="form-label">Desde</label>
@@ -61,8 +70,8 @@ else
                         <td>@sancion.ci_participante</td>
                         <td>@sancion.nombre</td>
                         <td>@sancion.apellido</td>
-                        <td>@sancion.fecha_inicio</td>
-                        <td>@sancion.fecha_fin</td>
+                        <td>@FormatearFecha(sancion.fecha_inicio)</td>
+                        <td>@FormatearFecha(sancion.fecha_fin)</td>
                         <td>
                             <button class="btn btn-sm btn-primary me-1" @onclick="() => MostrarFormularioEditar(sancion)" title="Editar">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-pencil" viewBox="0 0 16 16">
@@ -140,7 +149,7 @@ else
                 </div>
                 <div class="modal-body">
                     <p>¿Está seguro que desea eliminar la sanción del participante <strong>@sancionAEliminar?.nombre @sancionAEliminar?.apellido</strong>?</p>
-                    <p>Período: @sancionAEliminar?.fecha_inicio al @sancionAEliminar?.fecha_fin</p>
+                    <p>Período: @FormatearFecha(sancionAEliminar?.fecha_inicio) al @FormatearFecha(sancionAEliminar?.fecha_fin)</p>
                     @if (!string.IsNullOrEmpty(errorModal))
                     {
                         <div class="alert alert-danger">@errorModal</div>
@@ -187,6 +196,18 @@ else
     string? error;
     string? errorModal;
 
+    static readonly CultureInfo FechaCulture = new("es-ES");
+    static readonly CultureInfo InvariantCulture = CultureInfo.InvariantCulture;
+    static readonly string[] FechaFormats =
+    {
+        "yyyy-MM-dd",
+        "yyyy-MM-ddTHH:mm:ss",
+        "yyyy-MM-ddTHH:mm:ssZ",
+        "dd/MM/yyyy",
+        "MM/dd/yyyy",
+        "r"
+    };
+
     List<SancionDTO> sanciones = new();
     List<ParticipanteDTO> participantes = new();
 
@@ -216,7 +237,41 @@ else
         }
     }
 
+    DateTime? ParseFecha(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        if (DateTime.TryParse(raw, FechaCulture, DateTimeStyles.None, out var dt))
+            return dt;
+
+        if (DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.None, out dt))
+            return dt;
+
+        if (DateTime.TryParse(raw, InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out dt))
+            return dt;
+
+        if (DateTime.TryParseExact(raw, FechaFormats, InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out dt))
+            return dt;
+
+        return null;
+    }
+
+    string FormatearFecha(string? raw)
+    {
+        var fecha = ParseFecha(raw);
+        return fecha?.ToString("dd MMM yyyy", FechaCulture) ?? (raw ?? "-");
+    }
+
+    string? ObtenerFechaIso(string? raw)
+    {
+        var fecha = ParseFecha(raw);
+        return fecha?.ToString("yyyy-MM-dd");
+    }
+
     string? ciParticipanteFiltro;
+    string? nombreFiltro;
+    string? apellidoFiltro;
     DateTime? desdeFiltro;
     DateTime? hastaFiltro;
 
@@ -245,6 +300,8 @@ else
     void Limpiar()
     {
         ciParticipanteFiltro = null;
+        nombreFiltro = null;
+        apellidoFiltro = null;
         desdeFiltro = null;
         hastaFiltro = null;
         _ = CargarSancionesAsync();
@@ -261,6 +318,8 @@ else
             var qs = new Dictionary<string, string?>
             {
                 ["ci_participante"] = ciParticipanteFiltro,
+                ["nombre"] = nombreFiltro,
+                ["apellido"] = apellidoFiltro,
                 ["desde"] = desdeFiltro?.ToString("yyyy-MM-dd"),
                 ["hasta"] = hastaFiltro?.ToString("yyyy-MM-dd")
             };
@@ -435,7 +494,17 @@ else
         try
         {
             var http = HttpFactory.CreateClient("backend");
-            var resp = await http.DeleteAsync($"/Sanciones/ABM/{sancionAEliminar.ci_participante}/{sancionAEliminar.fecha_inicio}/{sancionAEliminar.fecha_fin}");
+            var fechaInicioIso = ObtenerFechaIso(sancionAEliminar.fecha_inicio);
+            var fechaFinIso = ObtenerFechaIso(sancionAEliminar.fecha_fin);
+
+            if (string.IsNullOrWhiteSpace(fechaInicioIso) || string.IsNullOrWhiteSpace(fechaFinIso))
+            {
+                errorModal = "No se pudo interpretar la fecha de la sanción.";
+                return;
+            }
+
+            var url = $"/Sanciones/ABM/{Uri.EscapeDataString(sancionAEliminar.ci_participante)}/{Uri.EscapeDataString(fechaInicioIso)}/{Uri.EscapeDataString(fechaFinIso)}";
+            var resp = await http.DeleteAsync(url);
             var result = await resp.Content.ReadFromJsonAsync<ApiResp<object>>();
 
             if (result?.ok == true)

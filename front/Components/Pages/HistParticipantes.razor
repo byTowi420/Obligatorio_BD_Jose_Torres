@@ -6,6 +6,10 @@
 
 <form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
+        <label class="form-label">CI</label>
+        <input type="text" class="form-control" @bind="ci" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
         <label class="form-label">Nombre</label>
         <input type="text" class="form-control" @bind="nombre" @bind:event="oninput" placeholder="Opcional" />
     </div>
@@ -136,6 +140,7 @@ else
 
     // Estado de filtros
     int limit = 20;
+    string? ci;
     string? nombre;
     string? apellido;
     DateTime? desde;
@@ -172,6 +177,7 @@ else
         // Limpiar filtros sin fechas predefinidas
         desde = null;
         hasta = null;
+        ci = null;
         nombre = null;
         apellido = null;
         limit = 20;
@@ -190,6 +196,7 @@ else
 
             var qs = new Dictionary<string, string?> {
                 ["limit"] = limit.ToString(),
+                ["ci"] = string.IsNullOrWhiteSpace(ci) ? null : ci,
                 ["nombre"] = string.IsNullOrWhiteSpace(nombre) ? null : nombre,
                 ["apellido"] = string.IsNullOrWhiteSpace(apellido) ? null : apellido,
                 ["desde"] = desde?.ToString("yyyy-MM-dd"),

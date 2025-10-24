@@ -6,6 +6,10 @@
 
 <form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
+        <label class="form-label">CI</label>
+        <input type="text" class="form-control" @bind="ci" @bind:event="oninput" placeholder="Opcional" />
+    </div>
+    <div class="col-auto">
         <label class="form-label">Nombre</label>
         <input type="text" class="form-control" @bind="nombre" @bind:event="oninput" placeholder="Opcional" />
     </div>
@@ -109,6 +113,7 @@ else
     int top = 20;
     DateTime? desde;
     DateTime? hasta;
+    string? ci;
     string? nombre;
     string? apellido;
 
@@ -152,6 +157,7 @@ else
         hasta = ultimoDia;
         top = 20;
         nombre = null;
+        ci = null;
         apellido = null;
 
         _ = CargarAsync();
@@ -172,8 +178,9 @@ else
                 ["top"] = top.ToString(),
                 ["desde"] = desde?.ToString("yyyy-MM-dd"),
                 ["hasta"] = hasta?.ToString("yyyy-MM-dd"),
-                ["nombre"] = nombre,
-                ["apellido"] = apellido
+                ["ci"] = string.IsNullOrWhiteSpace(ci) ? null : ci,
+                ["nombre"] = string.IsNullOrWhiteSpace(nombre) ? null : nombre,
+                ["apellido"] = string.IsNullOrWhiteSpace(apellido) ? null : apellido
             };
             var url = QueryHelpers.AddQueryString(baseUrl, qs!);
 
