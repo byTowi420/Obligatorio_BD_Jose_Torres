@@ -42,11 +42,6 @@ C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programaci
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.MvcApplicationPartsAssemblyInfo.cache
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.build.json
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.development.json
-C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets\msbuild.FRONT_BD.Microsoft.AspNetCore.StaticWebAssets.props
-C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets\msbuild.build.FRONT_BD.props
-C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets\msbuild.buildMultiTargeting.FRONT_BD.props
-C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets\msbuild.buildTransitive.FRONT_BD.props
-C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.pack.json
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\scopedcss\Components\Layout\backup\NavMenu.razor.rz.scp.css
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\scopedcss\Components\Layout\MainLayout.razor.rz.scp.css
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\scopedcss\Components\Layout\NavMenu.razor.rz.scp.css
@@ -119,3 +114,11 @@ C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programaci
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.pdb
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.genruntimeconfig.cache
 C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\ref\FRONT_BD.dll
+C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\bin\Debug\net8.0\FRONT_BD.staticwebassets.endpoints.json
+C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\rpswa.dswa.cache.json
+C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.sourcelink.json
+C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\rjimswa.dswa.cache.json
+C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\rjsmrazor.dswa.cache.json
+C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\rjsmcshtml.dswa.cache.json
+C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.build.json.cache
+C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.build.endpoints.json
