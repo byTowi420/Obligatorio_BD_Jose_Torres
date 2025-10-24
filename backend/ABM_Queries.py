@@ -45,7 +45,7 @@ def query_actualizar_sala(nombre_sala_old, edificio_old, nombre_sala_new, edific
     """
     return execute(sql, (nombre_sala_new, edificio_new, capacidad, tipo_sala, nombre_sala_old, edificio_old))
 
-# Eliminar una sala
+# Eliminar una sala //La sala no debe tener reservas para ser borrada, es FK de reservas
 def query_eliminar_sala(nombre_sala, edificio):
     sql = """
         DELETE FROM sala
@@ -53,7 +53,7 @@ def query_eliminar_sala(nombre_sala, edificio):
     """
     return execute(sql, (nombre_sala, edificio))
 
-# Listar edificios disponibles
+# Listar edificios disponibles //Se usa en el ABM
 def query_listar_edificios():
     sql = """
         SELECT nombre_edificio, direccion, departamento
@@ -62,7 +62,7 @@ def query_listar_edificios():
     """
     return fetch_all(sql)
 
-# Verificar si un edificio existe
+# Verificar si un edificio existe //Se usa en el ABM
 def query_edificio_existe(nombre_edificio):
     sql = """
         SELECT COUNT(*) as existe
@@ -83,7 +83,7 @@ def query_listar_reservas(nombre_sala=None, edificio=None, fecha_desde=None, fec
     fecha_hasta = fecha_hasta or "2030-12-31"
     estado = estado if estado else '%'
 
-    sql = """
+    sql = """ 
         SELECT r.id_reserva, r.nombre_sala, r.edificio,
                DATE_FORMAT(r.fecha, '%d/%m/%Y') AS fecha, r.id_turno,
                TIME_FORMAT(t.hora_inicio, '%H:%i') AS hora_inicio,

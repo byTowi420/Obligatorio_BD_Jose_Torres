@@ -11,19 +11,24 @@ public sealed class AuthTokenHandler(AuthState authState) : DelegatingHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        await _authState.EnsureTokenLoadedAsync();
         var token = _authState.Token;
-        if (!string.IsNullOrWhiteSpace(token))
+        var hadToken = !string.IsNullOrWhiteSpace(token);
+
+        if (hadToken)
         {
             request.Headers.Remove("Authorization");
             request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {token}");
 
-            if (request.RequestUri is not null && !string.IsNullOrWhiteSpace(request.RequestUri.ToString()))
+            if (request.RequestUri is not null &&
+                !string.IsNullOrWhiteSpace(request.RequestUri.ToString()) &&
+                !string.Equals(request.Method.Method, HttpMethod.Get.Method, StringComparison.OrdinalIgnoreCase))
             {
                 var uriString = request.RequestUri.ToString();
                 var pathValue = request.RequestUri.AbsolutePath ?? string.Empty;
                 if (!uriString.Contains("auth_token=") && !pathValue.StartsWith("/auth", StringComparison.OrdinalIgnoreCase))
                 {
-                    var newUri = new Uri(QueryHelpers.AddQueryString(uriString, "auth_token", token));
+                    var newUri = new Uri(QueryHelpers.AddQueryString(uriString, "auth_token", token!));
                     request.RequestUri = newUri;
                 }
             }
@@ -35,11 +40,16 @@ public sealed class AuthTokenHandler(AuthState authState) : DelegatingHandler
 
         var response = await base.SendAsync(request, cancellationToken);
 
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        var requestedPath = request.RequestUri?.AbsolutePath ?? "";
+        if (response.StatusCode == HttpStatusCode.Unauthorized
+            && hadToken
+            && requestedPath.Equals("/auth/me", StringComparison.OrdinalIgnoreCase))
         {
             _authState.MarkUnauthorized();
         }
 
+
         return response;
     }
 }
+

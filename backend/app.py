@@ -1,6 +1,7 @@
 # app.py
 from flask import Flask, jsonify, request, g    # Flask para rutas y JSON
 from datetime import datetime, timedelta
+from uuid import uuid4
 import base64
 import hashlib
 import hmac
@@ -71,6 +72,45 @@ TOKEN_TTL = _load_token_ttl()
 TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-secret-key").encode("utf-8")
 _PUBLIC_PATHS = {"/auth/login", "/auth/logout"}
 
+SESSION_TTL = timedelta(days=3650)
+_SESSION_STORE: dict[str, dict[str, datetime | str]] = {}
+
+
+def _cleanup_sessions():
+    now = datetime.utcnow()
+    expired = [sid for sid, entry in _SESSION_STORE.items() if entry["expires"] < now]
+    for sid in expired:
+        _SESSION_STORE.pop(sid, None)
+
+
+def _create_session(email: str) -> str:
+    _cleanup_sessions()
+    session_id = uuid4().hex
+    _SESSION_STORE[session_id] = {
+        "email": email,
+        "expires": datetime.utcnow() + SESSION_TTL
+    }
+    return session_id
+
+
+def _get_session_email(session_id: str | None) -> str | None:
+    if not session_id:
+        return None
+    entry = _SESSION_STORE.get(session_id)
+    if not entry:
+        return None
+    if entry["expires"] < datetime.utcnow():
+        _SESSION_STORE.pop(session_id, None)
+        return None
+    entry["expires"] = datetime.utcnow() + SESSION_TTL
+    return str(entry["email"])
+
+
+def _invalidate_session(session_id: str | None):
+    if not session_id:
+        return
+    _SESSION_STORE.pop(session_id, None)
+
 
 def _generate_token(email: str) -> str:
     expires_at = datetime.utcnow() + TOKEN_TTL
@@ -130,6 +170,12 @@ def require_auth():
     if path in _PUBLIC_PATHS or path.startswith("/static"):
         return
 
+    session_id = request.cookies.get("AUTH_SESSION")
+    email = _get_session_email(session_id)
+    if email:
+        g.current_user = email
+        return
+
     token = _extract_token()
     if not token:
         token = request.cookies.get("AUTH_TOKEN")
@@ -182,6 +228,16 @@ def auth_login():
         path="/",
         max_age=int(TOKEN_TTL.total_seconds())
     )
+    session_id = _create_session(correo)
+    response.set_cookie(
+        "AUTH_SESSION",
+        session_id,
+        httponly=True,
+        samesite="Lax",
+        secure=request.is_secure,
+        path="/",
+        max_age=int(SESSION_TTL.total_seconds())
+    )
     return response, 200
 
 
@@ -208,6 +264,8 @@ def auth_logout():
     }
     response = jsonify(resp_body)
     response.set_cookie("AUTH_TOKEN", "", expires=0, max_age=0, path="/", samesite="Lax", httponly=True, secure=request.is_secure)
+    response.set_cookie("AUTH_SESSION", "", expires=0, max_age=0, path="/", samesite="Lax", httponly=True, secure=request.is_secure)
+    _invalidate_session(request.cookies.get("AUTH_SESSION"))
     return response, 200
 
 # 1 Salas más resevadas

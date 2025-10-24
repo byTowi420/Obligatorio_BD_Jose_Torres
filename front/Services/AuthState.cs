@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.JSInterop;
 
 namespace FRONT_BD.Services;
@@ -8,6 +10,8 @@ public sealed class AuthState
 {
     private readonly IHttpClientFactory _httpFactory;
     private readonly IJSRuntime _js;
+    private readonly CookieContainer _cookies;
+    private readonly Uri _backendBaseUri;
     private bool _initialized;
     private bool _sessionLoaded;
     private bool _isAuthenticated;
@@ -17,10 +21,12 @@ public sealed class AuthState
     private const string TokenStorageKey = "reservas.auth.token";
     private const string EmailStorageKey = "reservas.auth.email";
 
-    public AuthState(IHttpClientFactory httpFactory, IJSRuntime js)
+    public AuthState(IHttpClientFactory httpFactory, IJSRuntime js, CookieContainer cookies, Uri backendBaseUri)
     {
         _httpFactory = httpFactory;
         _js = js;
+        _cookies = cookies;
+        _backendBaseUri = backendBaseUri;
     }
 
     public bool IsAuthenticated => _isAuthenticated;
@@ -43,7 +49,6 @@ public sealed class AuthState
     {
         if (string.IsNullOrWhiteSpace(_token))
         {
-            UpdateState(false, null, null, persist: true);
             _sessionLoaded = true;
             return;
         }
@@ -67,21 +72,24 @@ public sealed class AuthState
             return;
         }
 
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            MarkUnauthorized();
+            return;
+        }
+
         if (response.IsSuccessStatusCode)
         {
             var payload = await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>();
             if (payload?.ok == true && payload.data is not null)
             {
                 UpdateState(true, payload.data.email, _token, persist: true);
+                _sessionLoaded = true;
+                return;
             }
 
-            _sessionLoaded = true;
+            MarkUnauthorized();
             return;
-        }
-
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
-        {
-            UpdateState(false, null, null, persist: true);
         }
 
         _sessionLoaded = true;
@@ -139,6 +147,7 @@ public sealed class AuthState
     internal void MarkUnauthorized()
     {
         UpdateState(false, null, null, persist: true);
+        AuthenticationStateChanged?.Invoke();
         _sessionLoaded = true;
     }
 
@@ -160,9 +169,16 @@ public sealed class AuthState
         }
     }
 
+    public async Task EnsureTokenLoadedAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_token))
+            await RefreshFromStorageAsync();
+    }
+
     private void UpdateState(bool isAuthenticated, string? email, string? token, bool persist)
     {
-        var changed = _isAuthenticated != isAuthenticated || _email != email || _token != token;
+        var previousToken = _token;
+        var changed = _isAuthenticated != isAuthenticated || _email != email || previousToken != token;
         _isAuthenticated = isAuthenticated;
         _email = email;
         _token = token;
@@ -175,6 +191,41 @@ public sealed class AuthState
         if (changed)
         {
             AuthenticationStateChanged?.Invoke();
+        }
+
+        if (!string.Equals(previousToken, _token, StringComparison.Ordinal))
+        {
+            UpdateAuthCookie(_token);
+        }
+    }
+
+    private void UpdateAuthCookie(string? value)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                var expired = new Cookie("AUTH_TOKEN", string.Empty)
+                {
+                    Path = "/",
+                    Expires = DateTime.UtcNow.AddDays(-1)
+                };
+                _cookies.Add(_backendBaseUri, expired);
+            }
+            else
+            {
+                var cookie = new Cookie("AUTH_TOKEN", value)
+                {
+                    Path = "/",
+                    HttpOnly = true,
+                    Expires = DateTime.UtcNow.AddYears(10)
+                };
+                _cookies.Add(_backendBaseUri, cookie);
+            }
+        }
+        catch (CookieException)
+        {
+            // Si no se pudo actualizar la cookie, lo ignoramos; las peticiones seguirán usando el header Bearer.
         }
     }
 
@@ -221,3 +272,5 @@ public sealed class AuthState
     private record LoginResponse(string token, string email);
     private record UserResponse(string email);
 }
+
+
