@@ -33,7 +33,7 @@
     </div>
     <div class="col-auto">
         <label class="form-label">L&iacute;mite</label>
-        <input type="number" class="form-control" @bind="limiteFiltro" @bind:event="oninput" min="1" max="1000" style="width: 90px;" />
+        <input type="number" class="form-control" @bind="limiteFiltro" @bind:event="oninput" min="1" style="width: 90px;" />
     </div>
     <div class="col-auto align-self-end">
         <button type="submit" class="btn btn-primary" disabled="@(loading)">Buscar</button>
@@ -242,8 +242,10 @@ else
                     <p>¿Desea continuar?</p>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" @onclick="CerrarConfirmacionSinAsistencia">Cancelar</button>
-                    <button type="button" class="btn btn-warning" @onclick="ConfirmarSinAsistencia">Confirmar</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CerrarConfirmacionSinAsistencia" disabled="@(guardando)">Cancelar</button>
+                    <button type="button" class="btn btn-warning" @onclick="ConfirmarSinAsistencia" disabled="@(guardando)">
+                        @(guardando ? "Guardando..." : "Confirmar")
+                    </button>
                 </div>
             </div>
         </div>
@@ -748,11 +750,14 @@ else
         participantesASancionar = new();
     }
 
-    void ConfirmarSinAsistencia()
+    async Task ConfirmarSinAsistencia()
     {
         formReserva.estado = "sin asistencia";
         CerrarConfirmacionSinAsistencia();
-        StateHasChanged();
+        await InvokeAsync(StateHasChanged);
+
+        // Persistir inmediatamente para asegurar la aplicación de sanciones
+        await GuardarReserva();
     }
 
     async Task CargarTurnosDisponiblesAsync()

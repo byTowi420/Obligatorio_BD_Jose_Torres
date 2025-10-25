@@ -122,3 +122,4 @@ C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programaci
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\rjsmcshtml.dswa.cache.json
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.build.json.cache
 C:\Users\jtorres\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\staticwebassets.build.endpoints.json
+C:\Users\Usuario\OneDrive - Universidad Católica del Uruguay\VS CODE\Programacion II\Obligatorio_BD_Jose_Torres\front\obj\Debug\net8.0\FRONT_BD.sourcelink.json

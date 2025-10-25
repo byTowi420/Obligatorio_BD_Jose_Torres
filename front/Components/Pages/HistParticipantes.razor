@@ -7,7 +7,7 @@
 <form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
         <label class="form-label">CI</label>
-        <input type="text" class="form-control" @bind="ci" @bind:event="oninput" placeholder="Opcional" />
+        <input type="text" class="form-control" @bind="ci" @bind:event="oninput" placeholder="Opcional" style="width: 120px;" />
     </div>
     <div class="col-auto">
         <label class="form-label">Nombre</label>
@@ -27,7 +27,7 @@
     </div>
     <div class="col-auto">
         <label class="form-label">L&iacute;mite</label>
-        <input type="number" class="form-control" min="1" max="100" @bind="limit" @bind:event="oninput" />
+        <input type="number" class="form-control" min="1" @bind="limit" @bind:event="oninput" style="width: 90px;" />
     </div>
     <div class="col-auto align-self-end">
         <button type="submit" class="btn btn-primary" disabled="@(loading)">Buscar</button>

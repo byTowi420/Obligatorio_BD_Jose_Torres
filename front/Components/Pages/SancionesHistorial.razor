@@ -7,7 +7,7 @@
 <form class="row g-2 mb-3" @onsubmit="OnSubmitBuscar" @onsubmit:preventDefault="true">
     <div class="col-auto">
         <label class="form-label">CI</label>
-        <input type="text" class="form-control" @bind="ci" @bind:event="oninput" placeholder="Opcional" />
+        <input type="text" class="form-control" @bind="ci" @bind:event="oninput" placeholder="Opcional" style="width: 120px;" />
     </div>
     <div class="col-auto">
         <label class="form-label">Nombre</label>
@@ -27,7 +27,7 @@
     </div>
     <div class="col-auto">
         <label class="form-label">Limite</label>
-        <input type="number" class="form-control" min="1" max="100" @bind="top" @bind:event="oninput" />
+        <input type="number" class="form-control" min="1" @bind="top" @bind:event="oninput" style="width: 90px;" />
     </div>
     <div class="col-auto align-self-end">
         <button type="submit" class="btn btn-primary" disabled="@(loading)">Buscar</button>
@@ -119,13 +119,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        var hoy = DateTime.Today;
-        var primerDia = new DateTime(hoy.Year, hoy.Month, 1);
-        var ultimoDia = primerDia.AddMonths(1).AddDays(-1);
-
-        desde = primerDia;
-        hasta = ultimoDia;
-
+        desde = null;
+        hasta = null;
         await CargarAsync();
     }
 
@@ -149,12 +144,8 @@ else
 
     void Resetear()
     {
-        var hoy = DateTime.Today;
-        var primerDia = new DateTime(hoy.Year, hoy.Month, 1);
-        var ultimoDia = primerDia.AddMonths(1).AddDays(-1);
-
-        desde = primerDia;
-        hasta = ultimoDia;
+        desde = null;
+        hasta = null;
         top = 20;
         nombre = null;
         ci = null;

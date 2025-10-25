@@ -23,7 +23,7 @@
     </div>
     <div class="col-auto">
         <label class="form-label">Top</label>
-        <input type="number" class="form-control" min="1" max="100" @bind="top" @bind:event="oninput" />
+        <input type="number" class="form-control" min="1" @bind="top" @bind:event="oninput" style="width: 90px;" />
     </div>
     <div class="col-auto align-self-end">
         <button type="submit" class="btn btn-primary" disabled="@(loading)">Buscar</button>
@@ -140,13 +140,10 @@ else
 
     void Resetear()
     {
-        var hoy = DateTime.Today;
-        var primerDia = new DateTime(hoy.Year, hoy.Month, 1);
-        var ultimoDia = primerDia.AddMonths(1).AddDays(-1);
         nombre_sala = null;
         edificio = null;
-        desde = primerDia;
-        hasta = ultimoDia;
+        desde = null;
+        hasta = null;
         top = 1;
 
         _ = CargarAsync(); // fire-and-forget UI
