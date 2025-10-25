@@ -1,6 +1,7 @@
 # app.py
 from flask import Flask, jsonify, request, g    # Flask para rutas y JSON
 from datetime import datetime, timedelta
+from math import ceil
 from uuid import uuid4
 import base64
 import hashlib
@@ -12,7 +13,8 @@ from Queries import (
     query_top_turnos_salas, query_reservas_carrera_facultad,
     query_salas_porcentaje_ocupacion, query_reservas_asistencias_rol_tipo,
     query_sanciones_rol_tipo, query_reservas_ratio_uso, query_participantes_top,
-    query_historial_sanciones_participante
+    query_historial_sanciones_participante, query_historial_reservas_participante_total,
+    query_historial_sanciones_participante_total
 )
 from ABM_Queries import (
     query_listar_salas, query_obtener_sala, query_crear_sala,
@@ -30,7 +32,8 @@ from ABM_Queries import (
     query_actualizar_sancion, query_eliminar_sancion, query_participante_existe,
     query_listar_participantes_dropdown, query_participante_sancionado,
     query_obtener_participantes_reserva, query_obtener_estado_reserva,
-    query_listar_turnos_disponibles
+    query_listar_turnos_disponibles, query_listar_reservas_total,
+    query_listar_sanciones_abm_total
 )
 
 # ↑ Importo las funciones que hablan con la BD
@@ -283,8 +286,22 @@ def get_top_salas_reservadas():
             return '%'
         return f"%{value.strip()}%"
 
-    limit_param = request.args.get("limit", default=20, type=int)
-    limit = max(1, limit_param if limit_param is not None else 20)
+    limit_param = request.args.get("limit", default=50, type=int)
+    limit = max(1, limit_param if limit_param is not None else 50)
+
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {
+        "ci", "nombre", "apellido", "asistencia", "id_reserva",
+        "fecha", "hora_inicio", "nombre_sala", "edificio", "estado"
+    }
+    if sort_by not in allowed_sort:
+        sort_by = "fecha"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
 
     fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
     fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
@@ -384,8 +401,23 @@ def get_promedio_participantes_sala():
         except ValueError:
             return None
 
-    limit_param = request.args.get("limit", default=20, type=int)
-    limit = max(1, limit_param if limit_param is not None else 20)
+    limit_param = request.args.get("limit", default=50, type=int)
+    limit = max(1, limit_param if limit_param is not None else 50)
+
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {
+        "ci", "nombre", "apellido", "asistencia",
+        "id_reserva", "fecha", "hora_inicio",
+        "nombre_sala", "edificio", "estado"
+    }
+    if sort_by not in allowed_sort:
+        sort_by = "fecha"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
 
     fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
     fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
@@ -438,6 +470,72 @@ def get_reservas_carrera_facultad():
 
     limit_param = request.args.get("limit", default=20, type=int)
     limit = max(1, limit_param if limit_param is not None else 20)
+
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {
+        "ci",
+        "nombre",
+        "apellido",
+        "asistencia",
+        "id_reserva",
+        "fecha",
+        "hora_inicio",
+        "nombre_sala",
+        "edificio",
+        "estado",
+    }
+    if sort_by not in allowed_sort:
+        sort_by = "fecha"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
+
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {
+        "ci",
+        "nombre",
+        "apellido",
+        "asistencia",
+        "id_reserva",
+        "fecha",
+        "hora_inicio",
+        "nombre_sala",
+        "edificio",
+        "estado",
+    }
+    if sort_by not in allowed_sort:
+        sort_by = "fecha"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
+
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {
+        "ci",
+        "nombre",
+        "apellido",
+        "asistencia",
+        "id_reserva",
+        "fecha",
+        "hora_inicio",
+        "nombre_sala",
+        "edificio",
+        "estado",
+    }
+    if sort_by not in allowed_sort:
+        sort_by = "fecha"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
 
     fecha_desde_raw = request.args.get("desde")
     fecha_hasta_raw = request.args.get("hasta")
@@ -788,6 +886,28 @@ def get_historial_participante():
     limit_param = request.args.get("limit", default=20, type=int)
     limit = max(1, limit_param if limit_param is not None else 20)
 
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {
+        "ci",
+        "nombre",
+        "apellido",
+        "asistencia",
+        "id_reserva",
+        "fecha",
+        "hora_inicio",
+        "nombre_sala",
+        "edificio",
+        "estado",
+    }
+    if sort_by not in allowed_sort:
+        sort_by = "fecha"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
+
     fecha_desde_raw = request.args.get("desde")
     fecha_hasta_raw = request.args.get("hasta")
 
@@ -814,19 +934,42 @@ def get_historial_participante():
             "meta": None
         }, 400
 
-    data = query_historial_reservas_participante(
-        limit=limit,
+    total = query_historial_reservas_participante_total(
         ci=ci_like,
         nombre=nombre_like,
         apellido=apellido_like,
         fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
         fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
     )
+    total_pages = max(1, ceil(total / limit)) if total else 1
+    if page > total_pages:
+        page = total_pages
+
+    offset = (page - 1) * limit
+    data = query_historial_reservas_participante(
+        limit=limit,
+        ci=ci_like,
+        nombre=nombre_like,
+        apellido=apellido_like,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+        offset=offset,
+        sort_column=sort_by,
+        sort_direction=sort_dir
+    )
     return {
         "ok": True,
         "data": data,
         "error": None,
-        "meta": {"count": len(data)}
+        "meta": {
+            "count": len(data),
+            "total": total,
+            "page": page,
+            "page_size": limit,
+            "pages": total_pages,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir,
+        }
     }, 200
 
 # 11 Historial de sanciones por participante
@@ -844,8 +987,21 @@ def get_historial_sanciones():
             return '%'
         return f"%{value.strip()}%"
 
-    top_param = request.args.get("top", default=20, type=int)
-    top = max(1, top_param if top_param is not None else 20)
+    limit_param = request.args.get("limit", type=int)
+    top_param = request.args.get("top", default=50, type=int)
+    effective_limit = limit_param if limit_param is not None else top_param
+    limit = max(1, effective_limit if effective_limit is not None else 50)
+
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha_fin").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {"ci", "nombre", "apellido", "fecha_inicio", "fecha_fin"}
+    if sort_by not in allowed_sort:
+        sort_by = "fecha_fin"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
 
     fecha_desde_raw = request.args.get("desde")
     fecha_hasta_raw = request.args.get("hasta")
@@ -873,19 +1029,42 @@ def get_historial_sanciones():
             "meta": None
         }, 400
 
-    data = query_historial_sanciones_participante(
-        top=top,
+    total = query_historial_sanciones_participante_total(
         fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
         fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
         ci=ci_like,
         nombre=nombre_like,
         apellido=apellido_like
     )
+    total_pages = max(1, ceil(total / limit)) if total else 1
+    if page > total_pages:
+        page = total_pages
+
+    offset = (page - 1) * limit
+    data = query_historial_sanciones_participante(
+        top=limit,
+        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+        ci=ci_like,
+        nombre=nombre_like,
+        apellido=apellido_like,
+        offset=offset,
+        sort_column=sort_by,
+        sort_direction=sort_dir
+    )
     return {
         "ok": True,
         "data": data,
         "error": None,
-        "meta": {"count": len(data)}
+        "meta": {
+            "count": len(data),
+            "total": total,
+            "page": page,
+            "page_size": limit,
+            "pages": total_pages,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir,
+        }
     }, 200
 
 
@@ -1149,26 +1328,60 @@ def get_listar_reservas():
     fecha_desde_raw = request.args.get("desde")
     fecha_hasta_raw = request.args.get("hasta")
 
-    limit_param = request.args.get("limit", default=100, type=int)
-    limit = max(1, min(limit_param if limit_param is not None else 100, 1000))
+    limit_param = request.args.get("limit", default=50, type=int)
+    limit = max(1, limit_param if limit_param is not None else 50)
+
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {"id_reserva", "nombre_sala", "edificio", "fecha", "hora_inicio", "estado"}
+    if sort_by not in allowed_sort:
+        sort_by = "fecha"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
 
     fecha_desde = parse_date(fecha_desde_raw)
     fecha_hasta = parse_date(fecha_hasta_raw)
 
     try:
+        total = query_listar_reservas_total(
+            nombre_sala=nombre_sala_like,
+            edificio=edificio_like,
+            fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
+            fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
+            estado=estado_like
+        )
+        total_pages = max(1, ceil(total / limit)) if total else 1
+        if page > total_pages:
+            page = total_pages
+
+        offset = (page - 1) * limit
         data = query_listar_reservas(
             nombre_sala=nombre_sala_like,
             edificio=edificio_like,
             fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
             fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
             estado=estado_like,
-            limit=limit
+            limit=limit,
+            offset=offset,
+            sort_column=sort_by,
+            sort_direction=sort_dir
         )
         return {
             "ok": True,
             "data": data,
             "error": None,
-            "meta": {"count": len(data)}
+            "meta": {
+                "count": len(data),
+                "total": total,
+                "page": page,
+                "page_size": limit,
+                "pages": total_pages,
+                "sort_by": sort_by,
+                "sort_dir": sort_dir,
+            }
         }, 200
     except Exception as e:
         return {
@@ -1792,24 +2005,61 @@ def get_listar_sanciones_abm():
             return '%'
         return f"%{value.strip()}%"
 
-    ci_participante = request.args.get("ci_participante")
-    nombre = request.args.get("nombre")
-    apellido = request.args.get("apellido")
+    ci_participante_raw = request.args.get("ci_participante")
+    nombre_raw = request.args.get("nombre")
+    apellido_raw = request.args.get("apellido")
     fecha_desde = request.args.get("desde")
     fecha_hasta = request.args.get("hasta")
 
-    # Aplicar LIKE pattern
-    ci_participante = to_like(ci_participante)
-    nombre = to_like(nombre)
-    apellido = to_like(apellido)
+    limit_param = request.args.get("limit", default=50, type=int)
+    limit = max(1, limit_param if limit_param is not None else 50)
+
+    page_param = request.args.get("page", default=1, type=int)
+    page = page_param if page_param and page_param > 0 else 1
+
+    sort_by = (request.args.get("sort_by") or "fecha_inicio").lower()
+    sort_dir = (request.args.get("sort_dir") or "desc").lower()
+    allowed_sort = {"ci_participante", "nombre", "apellido", "fecha_inicio", "fecha_fin"}
+    if sort_by not in allowed_sort:
+        sort_by = "fecha_inicio"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
+
+    ci_like = to_like(ci_participante_raw)
+    nombre_like = to_like(nombre_raw)
+    apellido_like = to_like(apellido_raw)
 
     try:
-        rows = query_listar_sanciones_abm(ci_participante, nombre, apellido, fecha_desde, fecha_hasta)
+        total = query_listar_sanciones_abm_total(ci_like, nombre_like, apellido_like, fecha_desde, fecha_hasta)
+        total_pages = max(1, ceil(total / limit)) if total else 1
+        if page > total_pages:
+            page = total_pages
+
+        offset = (page - 1) * limit
+        rows = query_listar_sanciones_abm(
+            ci_like,
+            nombre_like,
+            apellido_like,
+            fecha_desde,
+            fecha_hasta,
+            limit=limit,
+            offset=offset,
+            sort_column=sort_by,
+            sort_direction=sort_dir
+        )
         return {
             "ok": True,
             "data": rows,
             "error": None,
-            "meta": {"count": len(rows)}
+            "meta": {
+                "count": len(rows),
+                "total": total,
+                "page": page,
+                "page_size": limit,
+                "pages": total_pages,
+                "sort_by": sort_by,
+                "sort_dir": sort_dir,
+            }
         }, 200
     except Exception as e:
         return {

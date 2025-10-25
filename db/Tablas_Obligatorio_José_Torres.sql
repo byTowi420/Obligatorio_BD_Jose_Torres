@@ -18,6 +18,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 CREATE TABLE login(
     correo varchar(80) NOT NULL ,
     contrasenia varchar(255) not null ,
+    rango enum('admin','bi','user') NOT NULL DEFAULT 'user',
     PRIMARY KEY (correo)
 )ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -26,7 +27,8 @@ CREATE TABLE participante(
     nombre varchar(30) not null ,
     apellido varchar(30) not null ,
     email varchar(80) unique not null ,
-    primary key (ci)
+    primary key (ci),
+    foreign key (email) references login (correo)
 )ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 create table facultad(

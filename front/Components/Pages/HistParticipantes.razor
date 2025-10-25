@@ -78,6 +78,31 @@ else
         }
         </tbody>
     </table>
+    <div class="pagination-container">
+        <nav aria-label="Historial participantes - paginacion">
+            <ul class="pagination mb-0">
+                <li class="page-item @(PuedePaginaAnterior ? string.Empty : "disabled")">
+                    <button type="button" class="page-link" @onclick="IrPaginaAnterior" disabled="@(loading || !PuedePaginaAnterior)">Anterior</button>
+                </li>
+                @foreach (var item in PaginationItems)
+                {
+                    if (item.IsEllipsis)
+                    {
+                        <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+                    }
+                    else
+                    {
+                        <li class="page-item @(item.IsCurrent ? "active" : string.Empty)">
+                            <button type="button" class="page-link" @onclick="() => CambiarPagina(item.Page!.Value)" disabled="@(loading || item.IsCurrent)">@item.Page</button>
+                        </li>
+                    }
+                }
+                <li class="page-item @(PuedePaginaSiguiente ? string.Empty : "disabled")">
+                    <button type="button" class="page-link" @onclick="IrPaginaSiguiente" disabled="@(loading || !PuedePaginaSiguiente)">Siguiente</button>
+                </li>
+            </ul>
+        </nav>
+    </div>
 }
 
 @code {
@@ -93,7 +118,10 @@ else
         string nombre_sala,
         string edificio,
         string estado
-    );
+    )
+    {
+        public DateTime FechaOrdenable => DateSortHelper.GetDateForSort(fecha);
+    }
 
     public class ApiResp<T>
     {
@@ -102,7 +130,16 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
-    public class Meta { public int count { get; set; } }
+    public class Meta
+    {
+        public int count { get; set; }
+        public int total { get; set; }
+        public int page { get; set; }
+        public int page_size { get; set; }
+        public int pages { get; set; }
+        public string? sort_by { get; set; }
+        public string? sort_dir { get; set; }
+    }
 
     bool loading = true;
     string? error;
@@ -110,7 +147,20 @@ else
 
     // Ordenamiento
     SortState sort = new(nameof(RegistroDTO.fecha), false);
-    void OnSortToggle(string _) { StateHasChanged(); }
+
+    int totalRegistros;
+    int totalPaginas = 1;
+    int paginaActual = 1;
+
+    int PageSize => Math.Max(1, limit);
+    bool PuedePaginaAnterior => paginaActual > 1;
+    bool PuedePaginaSiguiente => paginaActual < totalPaginas;
+
+    async Task OnSortToggle(string _)
+    {
+        paginaActual = 1;
+        await CargarAsync();
+    }
 
     List<RegistroDTO> RegistrosOrdenados
     {
@@ -125,7 +175,9 @@ else
                     nameof(RegistroDTO.nombre) => sort.Asc ? datos.OrderBy(d => d.nombre) : datos.OrderByDescending(d => d.nombre),
                     nameof(RegistroDTO.apellido) => sort.Asc ? datos.OrderBy(d => d.apellido) : datos.OrderByDescending(d => d.apellido),
                     nameof(RegistroDTO.id_reserva) => sort.Asc ? datos.OrderBy(d => d.id_reserva) : datos.OrderByDescending(d => d.id_reserva),
-                    nameof(RegistroDTO.fecha) => sort.Asc ? datos.OrderBy(d => d.fecha) : datos.OrderByDescending(d => d.fecha),
+                    nameof(RegistroDTO.fecha) => sort.Asc
+                        ? datos.OrderBy(d => d.FechaOrdenable)
+                        : datos.OrderByDescending(d => d.FechaOrdenable),
                     nameof(RegistroDTO.hora_inicio) => sort.Asc ? datos.OrderBy(d => d.hora_inicio) : datos.OrderByDescending(d => d.hora_inicio),
                     nameof(RegistroDTO.nombre_sala) => sort.Asc ? datos.OrderBy(d => d.nombre_sala) : datos.OrderByDescending(d => d.nombre_sala),
                     nameof(RegistroDTO.edificio) => sort.Asc ? datos.OrderBy(d => d.edificio) : datos.OrderByDescending(d => d.edificio),
@@ -139,7 +191,7 @@ else
     }
 
     // Estado de filtros
-    int limit = 20;
+    int limit = 50;
     string? ci;
     string? nombre;
     string? apellido;
@@ -180,12 +232,16 @@ else
         ci = null;
         nombre = null;
         apellido = null;
-        limit = 20;
-        _ = CargarAsync();
+        limit = 50;
+        paginaActual = 1;
+        _ = CargarAsync(resetPage: true);
     }
 
-    async Task CargarAsync()
+    async Task CargarAsync(bool resetPage = false)
     {
+        if (resetPage)
+            paginaActual = 1;
+
         loading = true;
         error = null;
 
@@ -193,9 +249,15 @@ else
         {
             var http = HttpFactory.CreateClient("backend");   //esto hace un 'new dbcontext?'
             var baseUrl = "/participantes/historial-reservas";
+            var pageSize = PageSize;
+            var sortColumn = (sort.Column ?? nameof(RegistroDTO.fecha)).ToLowerInvariant();
 
-            var qs = new Dictionary<string, string?> {
-                ["limit"] = limit.ToString(),
+            var qs = new Dictionary<string, string?>
+            {
+                ["limit"] = pageSize.ToString(),
+                ["page"] = paginaActual.ToString(),
+                ["sort_by"] = sortColumn,
+                ["sort_dir"] = sort.Asc ? "asc" : "desc",
                 ["ci"] = string.IsNullOrWhiteSpace(ci) ? null : ci,
                 ["nombre"] = string.IsNullOrWhiteSpace(nombre) ? null : nombre,
                 ["apellido"] = string.IsNullOrWhiteSpace(apellido) ? null : apellido,
@@ -208,9 +270,40 @@ else
             var resp = await http.GetFromJsonAsync<ApiResp<List<RegistroDTO>>>(url);
 
             if (resp is null || resp.ok == false)
+            {
                 error = resp?.error ?? "Error";
+                datos = new();
+                totalRegistros = 0;
+                totalPaginas = 1;
+            }
             else
+            {
                 datos = resp.data ?? new();
+                if (resp.meta is not null)
+                {
+                    totalRegistros = resp.meta.total;
+                    if (resp.meta.page_size > 0)
+                    {
+                        limit = resp.meta.page_size;
+                        pageSize = resp.meta.page_size;
+                    }
+                    totalPaginas = resp.meta.pages > 0
+                        ? resp.meta.pages
+                        : Math.Max(1, (int)Math.Ceiling(totalRegistros / (double)pageSize));
+                    if (resp.meta.page > 0)
+                        paginaActual = resp.meta.page;
+                }
+                else
+                {
+                    totalRegistros = datos.Count;
+                    totalPaginas = Math.Max(1, (int)Math.Ceiling(totalRegistros / (double)pageSize));
+                }
+
+                if (paginaActual > totalPaginas)
+                    paginaActual = totalPaginas;
+                if (paginaActual < 1)
+                    paginaActual = 1;
+            }
         }
         catch (Exception ex)
         {
@@ -221,5 +314,55 @@ else
             loading = false;
             StateHasChanged();
         }
+    }
+
+    async Task CambiarPagina(int nuevaPagina)
+    {
+        if (loading || nuevaPagina < 1 || nuevaPagina > totalPaginas || nuevaPagina == paginaActual)
+            return;
+
+        paginaActual = nuevaPagina;
+        await CargarAsync();
+    }
+
+    async Task IrPaginaAnterior() => await CambiarPagina(paginaActual - 1);
+
+    async Task IrPaginaSiguiente() => await CambiarPagina(paginaActual + 1);
+
+    IEnumerable<PaginationEntry> PaginationItems => BuildPagination(paginaActual, totalPaginas);
+
+    static IEnumerable<PaginationEntry> BuildPagination(int current, int total)
+    {
+        var items = new List<PaginationEntry>();
+        if (total <= 7)
+        {
+            for (int i = 1; i <= total; i++)
+                items.Add(new PaginationEntry(i, i == current, false));
+            return items;
+        }
+
+        void AddPage(int page) => items.Add(new PaginationEntry(page, page == current, false));
+
+        AddPage(1);
+
+        int start = Math.Max(2, current - 2);
+        int end = Math.Min(total - 1, current + 2);
+
+        if (start > 2)
+            items.Add(PaginationEntry.Ellipsis);
+
+        for (int i = start; i <= end; i++)
+            AddPage(i);
+
+        if (end < total - 1)
+            items.Add(PaginationEntry.Ellipsis);
+
+        AddPage(total);
+        return items;
+    }
+
+    record PaginationEntry(int? Page, bool IsCurrent, bool IsEllipsis)
+    {
+        public static PaginationEntry Ellipsis => new(null, false, true);
     }
 }

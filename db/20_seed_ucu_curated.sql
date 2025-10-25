@@ -35,6 +35,7 @@ INSERT INTO programa_academico (nombre_programa, id_facultad, tipo) VALUES
 ('Relaciones Laborales', 2, 'grado'),
 ('Maestria en Derecho', 2, 'posgrado'),
 ('Ingenieria en Informatica', 3, 'grado'),
+('Ingenieria en Alimentos', 3, 'grado'),
 ('Ingenieria en Datos', 3, 'grado'),
 ('Maestria en Ciencia de Datos', 3, 'posgrado'),
 ('Medicina', 4, 'grado'),

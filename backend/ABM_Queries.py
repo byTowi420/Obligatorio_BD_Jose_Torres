@@ -76,14 +76,35 @@ def query_edificio_existe(nombre_edificio):
 # ==================== RESERVAS ====================
 
 # Listar reservas con filtros
-def query_listar_reservas(nombre_sala=None, edificio=None, fecha_desde=None, fecha_hasta=None, estado=None, limit=100):
+def query_listar_reservas(
+    nombre_sala=None,
+    edificio=None,
+    fecha_desde=None,
+    fecha_hasta=None,
+    estado=None,
+    limit=100,
+    offset=0,
+    sort_column="fecha",
+    sort_direction="DESC",
+):
     nombre_sala = nombre_sala if nombre_sala else '%'
     edificio = edificio if edificio else '%'
     fecha_desde = fecha_desde or "2000-01-01"
     fecha_hasta = fecha_hasta or "2030-12-31"
     estado = estado if estado else '%'
 
-    sql = """ 
+    sort_columns = {
+        "id_reserva": "r.id_reserva",
+        "nombre_sala": "r.nombre_sala",
+        "edificio": "r.edificio",
+        "fecha": "r.fecha",
+        "hora_inicio": "t.hora_inicio",
+        "estado": "r.estado",
+    }
+    sort_column_sql = sort_columns.get(sort_column, "r.fecha")
+    sort_direction_sql = "ASC" if sort_direction and sort_direction.upper() == "ASC" else "DESC"
+
+    sql = f""" 
         SELECT r.id_reserva, r.nombre_sala, r.edificio,
                DATE_FORMAT(r.fecha, '%d/%m/%Y') AS fecha, r.id_turno,
                TIME_FORMAT(t.hora_inicio, '%H:%i') AS hora_inicio,
@@ -95,10 +116,29 @@ def query_listar_reservas(nombre_sala=None, edificio=None, fecha_desde=None, fec
           AND r.edificio LIKE %s
           AND r.fecha BETWEEN %s AND %s
           AND r.estado LIKE %s
-        ORDER BY r.fecha DESC, t.hora_inicio DESC
-        LIMIT %s
+        ORDER BY {sort_column_sql} {sort_direction_sql}, r.id_reserva DESC
+        LIMIT %s OFFSET %s
     """
-    return fetch_all(sql, (nombre_sala, edificio, fecha_desde, fecha_hasta, estado, limit))
+    return fetch_all(sql, (nombre_sala, edificio, fecha_desde, fecha_hasta, estado, limit, offset))
+
+
+def query_listar_reservas_total(nombre_sala=None, edificio=None, fecha_desde=None, fecha_hasta=None, estado=None):
+    nombre_sala = nombre_sala if nombre_sala else '%'
+    edificio = edificio if edificio else '%'
+    fecha_desde = fecha_desde or "2000-01-01"
+    fecha_hasta = fecha_hasta or "2030-12-31"
+    estado = estado if estado else '%'
+
+    sql = """
+        SELECT COUNT(*) AS total
+        FROM reserva r
+        WHERE r.nombre_sala LIKE %s
+          AND r.edificio LIKE %s
+          AND r.fecha BETWEEN %s AND %s
+          AND r.estado LIKE %s
+    """
+    result = fetch_one(sql, (nombre_sala, edificio, fecha_desde, fecha_hasta, estado))
+    return result["total"] if result else 0
 
 # Obtener una reserva específica
 def query_obtener_reserva(id_reserva):
@@ -315,14 +355,34 @@ def query_login_obtener(correo):
 # ==================== SANCIONES ====================
 
 # Listar todas las sanciones con filtros
-def query_listar_sanciones_abm(ci_participante=None, nombre=None, apellido=None, fecha_desde=None, fecha_hasta=None):
+def query_listar_sanciones_abm(
+    ci_participante=None,
+    nombre=None,
+    apellido=None,
+    fecha_desde=None,
+    fecha_hasta=None,
+    limit=50,
+    offset=0,
+    sort_column="fecha_inicio",
+    sort_direction="DESC",
+):
     ci_participante = ci_participante if ci_participante else '%'
     nombre = nombre if nombre else '%'
     apellido = apellido if apellido else '%'
     fecha_desde = fecha_desde or "2000-01-01"
     fecha_hasta = fecha_hasta or "2030-12-31"
 
-    sql = """
+    sort_columns = {
+        "ci_participante": "sp.ci_participante",
+        "nombre": "p.nombre",
+        "apellido": "p.apellido",
+        "fecha_inicio": "sp.fecha_inicio",
+        "fecha_fin": "sp.fecha_fin",
+    }
+    sort_column_sql = sort_columns.get(sort_column, "sp.fecha_inicio")
+    sort_direction_sql = "ASC" if sort_direction and sort_direction.upper() == "ASC" else "DESC"
+
+    sql = f"""
         SELECT sp.ci_participante,
                p.nombre,
                p.apellido,
@@ -335,9 +395,31 @@ def query_listar_sanciones_abm(ci_participante=None, nombre=None, apellido=None,
           AND p.apellido LIKE %s
           AND sp.fecha_inicio <= %s
           AND sp.fecha_fin >= %s
-        ORDER BY sp.fecha_inicio DESC, p.apellido, p.nombre
+        ORDER BY {sort_column_sql} {sort_direction_sql}, sp.fecha_inicio DESC, sp.fecha_fin DESC
+        LIMIT %s OFFSET %s
     """
-    return fetch_all(sql, (ci_participante, nombre, apellido, fecha_hasta, fecha_desde))
+    return fetch_all(sql, (ci_participante, nombre, apellido, fecha_hasta, fecha_desde, limit, offset))
+
+
+def query_listar_sanciones_abm_total(ci_participante=None, nombre=None, apellido=None, fecha_desde=None, fecha_hasta=None):
+    ci_participante = ci_participante if ci_participante else '%'
+    nombre = nombre if nombre else '%'
+    apellido = apellido if apellido else '%'
+    fecha_desde = fecha_desde or "2000-01-01"
+    fecha_hasta = fecha_hasta or "2030-12-31"
+
+    sql = """
+        SELECT COUNT(*) AS total
+        FROM sancion_participante sp
+        JOIN participante p ON sp.ci_participante = p.ci
+        WHERE sp.ci_participante LIKE %s
+          AND p.nombre LIKE %s
+          AND p.apellido LIKE %s
+          AND sp.fecha_inicio <= %s
+          AND sp.fecha_fin >= %s
+    """
+    result = fetch_one(sql, (ci_participante, nombre, apellido, fecha_hasta, fecha_desde))
+    return result["total"] if result else 0
 
 # Obtener una sanción específica
 def query_obtener_sancion(ci_participante, fecha_inicio, fecha_fin):

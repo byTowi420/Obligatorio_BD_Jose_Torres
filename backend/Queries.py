@@ -258,7 +258,17 @@ def query_top_turnos_salas(top=1, fecha_desde=None, fecha_hasta=None, nombre_sal
     return fetch_all(sql, (fecha_desde, fecha_hasta, edificio, nombre_sala, top_int))
 
 # 11 Historial de sanciones por participante
-def query_historial_sanciones_participante(top=1, fecha_desde=None, fecha_hasta=None, ci=None, nombre=None, apellido=None):
+def query_historial_sanciones_participante(
+    top=1,
+    fecha_desde=None,
+    fecha_hasta=None,
+    ci=None,
+    nombre=None,
+    apellido=None,
+    offset=0,
+    sort_column="fecha_fin",
+    sort_direction="DESC",
+):
     fecha_desde = fecha_desde or "2000-01-01"
     fecha_hasta = fecha_hasta or "2030-12-31"
     # Normalizo el limit
@@ -273,20 +283,60 @@ def query_historial_sanciones_participante(top=1, fecha_desde=None, fecha_hasta=
     nombre = nombre if nombre else '%'
     apellido = apellido if apellido else '%'
 
-    sql = """
+    sort_columns = {
+        "ci": "p.ci",
+        "nombre": "p.nombre",
+        "apellido": "p.apellido",
+        "fecha_inicio": "sp.fecha_inicio",
+        "fecha_fin": "sp.fecha_fin",
+    }
+    sort_column_sql = sort_columns.get(sort_column, "sp.fecha_fin")
+    sort_direction_sql = "ASC" if sort_direction and sort_direction.upper() == "ASC" else "DESC"
+
+    sql = f"""
         SELECT p.ci, p.nombre, p.apellido, DATE_FORMAT(sp.fecha_inicio, '%d %b %Y') AS fecha_inicio, DATE_FORMAT(sp.fecha_fin, '%d %b %Y') AS fecha_fin from participante p
         join sancion_participante sp on p.ci = sp.ci_participante
         WHERE sp.fecha_inicio BETWEEN %s AND %s
           AND p.ci LIKE %s
           AND p.nombre LIKE %s
           AND p.apellido LIKE %s
-        order by sp.fecha_fin desc, p.nombre desc, p.apellido desc
-        limit %s;
+        ORDER BY {sort_column_sql} {sort_direction_sql}, sp.fecha_fin DESC, sp.fecha_inicio DESC
+        LIMIT %s OFFSET %s;
     """
-    return fetch_all(sql, (fecha_desde, fecha_hasta, ci, nombre, apellido, top_int))
+    return fetch_all(sql, (fecha_desde, fecha_hasta, ci, nombre, apellido, top_int, offset))
+
+
+def query_historial_sanciones_participante_total(fecha_desde=None, fecha_hasta=None, ci=None, nombre=None, apellido=None):
+    fecha_desde = fecha_desde or "2000-01-01"
+    fecha_hasta = fecha_hasta or "2030-12-31"
+    ci = ci if ci else '%'
+    nombre = nombre if nombre else '%'
+    apellido = apellido if apellido else '%'
+
+    sql = """
+        SELECT COUNT(*) AS total
+        FROM sancion_participante sp
+        JOIN participante p ON p.ci = sp.ci_participante
+        WHERE sp.fecha_inicio BETWEEN %s AND %s
+          AND p.ci LIKE %s
+          AND p.nombre LIKE %s
+          AND p.apellido LIKE %s
+    """
+    result = fetch_one(sql, (fecha_desde, fecha_hasta, ci, nombre, apellido))
+    return result["total"] if result else 0
 
 # 12 Historial de reservas por participante
-def query_historial_reservas_participante(limit=20, ci=None, nombre=None, apellido=None, fecha_desde=None, fecha_hasta=None):
+def query_historial_reservas_participante(
+    limit=20,
+    ci=None,
+    nombre=None,
+    apellido=None,
+    fecha_desde=None,
+    fecha_hasta=None,
+    offset=0,
+    sort_column="fecha",
+    sort_direction="DESC",
+):
     # Si no te pasan fechas, usa un rango amplio para cubrir toda la historia
     fecha_desde = fecha_desde or "2000-01-01"
     fecha_hasta = fecha_hasta or "2030-12-31"
@@ -303,7 +353,22 @@ def query_historial_reservas_participante(limit=20, ci=None, nombre=None, apelli
     nombre = nombre if nombre else '%'
     apellido = apellido if apellido else '%'
 
-    sql = """
+    sort_columns = {
+        "ci": "p.ci",
+        "nombre": "p.nombre",
+        "apellido": "p.apellido",
+        "asistencia": "rp.asistencia",
+        "id_reserva": "r.id_reserva",
+        "fecha": "r.fecha",
+        "hora_inicio": "t.hora_inicio",
+        "nombre_sala": "r.nombre_sala",
+        "edificio": "r.edificio",
+        "estado": "r.estado",
+    }
+    sort_column_sql = sort_columns.get(sort_column, "r.fecha")
+    sort_direction_sql = "ASC" if sort_direction and sort_direction.upper() == "ASC" else "DESC"
+
+    sql = f"""
         SELECT
             p.ci, p.nombre, p.apellido,
             rp.asistencia,
@@ -319,10 +384,31 @@ def query_historial_reservas_participante(limit=20, ci=None, nombre=None, apelli
           AND p.nombre  LIKE %s
           AND p.apellido LIKE %s
           AND r.fecha BETWEEN %s AND %s
-        ORDER BY r.fecha DESC, t.hora_inicio DESC, r.id_reserva DESC
-        LIMIT %s;
+        ORDER BY {sort_column_sql} {sort_direction_sql}, r.id_reserva DESC
+        LIMIT %s OFFSET %s;
     """
-    return fetch_all(sql, (ci, nombre, apellido, fecha_desde, fecha_hasta, limit_int))
+    return fetch_all(sql, (ci, nombre, apellido, fecha_desde, fecha_hasta, limit_int, offset))
+
+
+def query_historial_reservas_participante_total(ci=None, nombre=None, apellido=None, fecha_desde=None, fecha_hasta=None):
+    fecha_desde = fecha_desde or "2000-01-01"
+    fecha_hasta = fecha_hasta or "2030-12-31"
+    ci = ci if ci else '%'
+    nombre = nombre if nombre else '%'
+    apellido = apellido if apellido else '%'
+
+    sql = """
+        SELECT COUNT(*) AS total
+        FROM reserva_participante rp
+        JOIN reserva r      ON rp.id_reserva = r.id_reserva
+        JOIN participante p ON rp.ci_participante = p.ci
+        WHERE p.ci LIKE %s
+          AND p.nombre  LIKE %s
+          AND p.apellido LIKE %s
+          AND r.fecha BETWEEN %s AND %s
+    """
+    result = fetch_one(sql, (ci, nombre, apellido, fecha_desde, fecha_hasta))
+    return result["total"] if result else 0
 
 
 

@@ -27,7 +27,7 @@
     </div>
     <div class="col-auto">
         <label class="form-label">Limite</label>
-        <input type="number" class="form-control" min="1" @bind="top" @bind:event="oninput" style="width: 90px;" />
+        <input type="number" class="form-control" min="1" @bind="limit" @bind:event="oninput" style="width: 90px;" />
     </div>
     <div class="col-auto align-self-end">
         <button type="submit" class="btn btn-primary" disabled="@(loading)">Buscar</button>
@@ -67,10 +67,39 @@ else
         }
         </tbody>
     </table>
+    <div class="pagination-container">
+        <nav aria-label="Sanciones historial - paginacion">
+            <ul class="pagination mb-0">
+                <li class="page-item @(PuedePaginaAnterior ? string.Empty : "disabled")">
+                    <button type="button" class="page-link" @onclick="IrPaginaAnterior" disabled="@(loading || !PuedePaginaAnterior)">Anterior</button>
+                </li>
+                @foreach (var item in PaginationItems)
+                {
+                    if (item.IsEllipsis)
+                    {
+                        <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+                    }
+                    else
+                    {
+                        <li class="page-item @(item.IsCurrent ? "active" : string.Empty)">
+                            <button type="button" class="page-link" @onclick="() => CambiarPagina(item.Page!.Value)" disabled="@(loading || item.IsCurrent)">@item.Page</button>
+                        </li>
+                    }
+                }
+                <li class="page-item @(PuedePaginaSiguiente ? string.Empty : "disabled")">
+                    <button type="button" class="page-link" @onclick="IrPaginaSiguiente" disabled="@(loading || !PuedePaginaSiguiente)">Siguiente</button>
+                </li>
+            </ul>
+        </nav>
+    </div>
 }
 
 @code {
-    public record SancionHistorialDTO(string ci, string nombre, string apellido, string fecha_inicio, string fecha_fin);
+    public record SancionHistorialDTO(string ci, string nombre, string apellido, string fecha_inicio, string fecha_fin)
+    {
+        public DateTime FechaInicioOrdenable => DateSortHelper.GetDateForSort(fecha_inicio);
+        public DateTime FechaFinOrdenable => DateSortHelper.GetDateForSort(fecha_fin);
+    }
 
     public class ApiResp<T>
     {
@@ -79,15 +108,36 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
-    public class Meta { public int count { get; set; } }
+    public class Meta
+    {
+        public int count { get; set; }
+        public int total { get; set; }
+        public int page { get; set; }
+        public int page_size { get; set; }
+        public int pages { get; set; }
+        public string? sort_by { get; set; }
+        public string? sort_dir { get; set; }
+    }
 
     bool loading = true;
     string? error;
     List<SancionHistorialDTO> datos = new();
 
-    // Ordenamiento
+    // Ordenamiento y paginación
     SortState sort = new(nameof(SancionHistorialDTO.fecha_inicio), false);
-    void OnSortToggle(string _) { StateHasChanged(); }
+    int totalRegistros;
+    int totalPaginas = 1;
+    int paginaActual = 1;
+
+    int PageSize => Math.Max(1, limit);
+    bool PuedePaginaAnterior => paginaActual > 1;
+    bool PuedePaginaSiguiente => paginaActual < totalPaginas;
+
+    async Task OnSortToggle(string _)
+    {
+        paginaActual = 1;
+        await CargarAsync();
+    }
 
     List<SancionHistorialDTO> DatosOrdenados
     {
@@ -101,8 +151,12 @@ else
                     nameof(SancionHistorialDTO.ci) => sort.Asc ? datos.OrderBy(d => d.ci) : datos.OrderByDescending(d => d.ci),
                     nameof(SancionHistorialDTO.nombre) => sort.Asc ? datos.OrderBy(d => d.nombre) : datos.OrderByDescending(d => d.nombre),
                     nameof(SancionHistorialDTO.apellido) => sort.Asc ? datos.OrderBy(d => d.apellido) : datos.OrderByDescending(d => d.apellido),
-                    nameof(SancionHistorialDTO.fecha_inicio) => sort.Asc ? datos.OrderBy(d => d.fecha_inicio) : datos.OrderByDescending(d => d.fecha_inicio),
-                    nameof(SancionHistorialDTO.fecha_fin) => sort.Asc ? datos.OrderBy(d => d.fecha_fin) : datos.OrderByDescending(d => d.fecha_fin),
+                    nameof(SancionHistorialDTO.fecha_inicio) => sort.Asc
+                        ? datos.OrderBy(d => d.FechaInicioOrdenable)
+                        : datos.OrderByDescending(d => d.FechaInicioOrdenable),
+                    nameof(SancionHistorialDTO.fecha_fin) => sort.Asc
+                        ? datos.OrderBy(d => d.FechaFinOrdenable)
+                        : datos.OrderByDescending(d => d.FechaFinOrdenable),
                     _ => datos
                 };
             }
@@ -110,7 +164,7 @@ else
         }
     }
 
-    int top = 20;
+    int limit = 50;
     DateTime? desde;
     DateTime? hasta;
     string? ci;
@@ -146,16 +200,20 @@ else
     {
         desde = null;
         hasta = null;
-        top = 20;
+        limit = 50;
         nombre = null;
         ci = null;
         apellido = null;
+        paginaActual = 1;
 
-        _ = CargarAsync();
+        _ = CargarAsync(resetPage: true);
     }
 
-    async Task CargarAsync()
+    async Task CargarAsync(bool resetPage = false)
     {
+        if (resetPage)
+            paginaActual = 1;
+
         loading = true;
         error = null;
 
@@ -164,9 +222,15 @@ else
             var http = HttpFactory.CreateClient("backend");
 
             var baseUrl = "/Sanciones/Historial";
+            var pageSize = PageSize;
+            var sortColumn = (sort.Column ?? nameof(SancionHistorialDTO.fecha_inicio)).ToLowerInvariant();
+
             var qs = new Dictionary<string, string?>
             {
-                ["top"] = top.ToString(),
+                ["limit"] = pageSize.ToString(),
+                ["page"] = paginaActual.ToString(),
+                ["sort_by"] = sortColumn,
+                ["sort_dir"] = sort.Asc ? "asc" : "desc",
                 ["desde"] = desde?.ToString("yyyy-MM-dd"),
                 ["hasta"] = hasta?.ToString("yyyy-MM-dd"),
                 ["ci"] = string.IsNullOrWhiteSpace(ci) ? null : ci,
@@ -178,9 +242,40 @@ else
             var resp = await http.GetFromJsonAsync<ApiResp<List<SancionHistorialDTO>>>(url);
 
             if (resp is null || resp.ok == false)
+            {
                 error = resp?.error ?? "Error";
+                datos = new();
+                totalRegistros = 0;
+                totalPaginas = 1;
+            }
             else
+            {
                 datos = resp.data ?? new();
+                if (resp.meta is not null)
+                {
+                    totalRegistros = resp.meta.total;
+                    if (resp.meta.page_size > 0)
+                    {
+                        limit = resp.meta.page_size;
+                        pageSize = resp.meta.page_size;
+                    }
+                    totalPaginas = resp.meta.pages > 0
+                        ? resp.meta.pages
+                        : Math.Max(1, (int)Math.Ceiling(totalRegistros / (double)pageSize));
+                    if (resp.meta.page > 0)
+                        paginaActual = resp.meta.page;
+                }
+                else
+                {
+                    totalRegistros = datos.Count;
+                    totalPaginas = Math.Max(1, (int)Math.Ceiling(totalRegistros / (double)pageSize));
+                }
+
+                if (paginaActual > totalPaginas)
+                    paginaActual = totalPaginas;
+                if (paginaActual < 1)
+                    paginaActual = 1;
+            }
         }
         catch (Exception ex)
         {
@@ -191,5 +286,55 @@ else
             loading = false;
             StateHasChanged();
         }
+    }
+
+    async Task CambiarPagina(int nuevaPagina)
+    {
+        if (loading || nuevaPagina < 1 || nuevaPagina > totalPaginas || nuevaPagina == paginaActual)
+            return;
+
+        paginaActual = nuevaPagina;
+        await CargarAsync();
+    }
+
+    async Task IrPaginaAnterior() => await CambiarPagina(paginaActual - 1);
+
+    async Task IrPaginaSiguiente() => await CambiarPagina(paginaActual + 1);
+
+    IEnumerable<PaginationEntry> PaginationItems => BuildPagination(paginaActual, totalPaginas);
+
+    static IEnumerable<PaginationEntry> BuildPagination(int current, int total)
+    {
+        var items = new List<PaginationEntry>();
+        if (total <= 7)
+        {
+            for (int i = 1; i <= total; i++)
+                items.Add(new PaginationEntry(i, i == current, false));
+            return items;
+        }
+
+        void AddPage(int page) => items.Add(new PaginationEntry(page, page == current, false));
+
+        AddPage(1);
+
+        int start = Math.Max(2, current - 2);
+        int end = Math.Min(total - 1, current + 2);
+
+        if (start > 2)
+            items.Add(PaginationEntry.Ellipsis);
+
+        for (int i = start; i <= end; i++)
+            AddPage(i);
+
+        if (end < total - 1)
+            items.Add(PaginationEntry.Ellipsis);
+
+        AddPage(total);
+        return items;
+    }
+
+    record PaginationEntry(int? Page, bool IsCurrent, bool IsEllipsis)
+    {
+        public static PaginationEntry Ellipsis => new(null, false, true);
     }
 }

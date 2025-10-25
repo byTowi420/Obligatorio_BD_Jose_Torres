@@ -89,6 +89,31 @@ else
                 }
             </tbody>
         </table>
+        <div class="pagination-container">
+            <nav aria-label="Sanciones ABM - paginacion">
+                <ul class="pagination mb-0">
+                    <li class="page-item @(PuedePaginaAnterior ? string.Empty : "disabled")">
+                        <button type="button" class="page-link" @onclick="IrPaginaAnterior" disabled="@(loading || !PuedePaginaAnterior)">Anterior</button>
+                    </li>
+                    @foreach (var item in PaginationItems)
+                    {
+                        if (item.IsEllipsis)
+                        {
+                            <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+                        }
+                        else
+                        {
+                            <li class="page-item @(item.IsCurrent ? "active" : string.Empty)">
+                                <button type="button" class="page-link" @onclick="() => CambiarPagina(item.Page!.Value)" disabled="@(loading || item.IsCurrent)">@item.Page</button>
+                            </li>
+                        }
+                    }
+                    <li class="page-item @(PuedePaginaSiguiente ? string.Empty : "disabled")">
+                        <button type="button" class="page-link" @onclick="IrPaginaSiguiente" disabled="@(loading || !PuedePaginaSiguiente)">Siguiente</button>
+                    </li>
+                </ul>
+            </nav>
+        </div>
     </div>
 }
 
@@ -167,7 +192,11 @@ else
 }
 
 @code {
-    public record SancionDTO(string ci_participante, string nombre, string apellido, string fecha_inicio, string fecha_fin);
+    public record SancionDTO(string ci_participante, string nombre, string apellido, string fecha_inicio, string fecha_fin)
+    {
+        public DateTime FechaInicioOrdenable => DateSortHelper.GetDateForSort(fecha_inicio);
+        public DateTime FechaFinOrdenable => DateSortHelper.GetDateForSort(fecha_fin);
+    }
     public record ParticipanteDTO(string ci, string nombre, string apellido);
 
     public class ApiResp<T>
@@ -177,7 +206,16 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
-    public class Meta { public int count { get; set; } }
+    public class Meta
+    {
+        public int count { get; set; }
+        public int total { get; set; }
+        public int page { get; set; }
+        public int page_size { get; set; }
+        public int pages { get; set; }
+        public string? sort_by { get; set; }
+        public string? sort_dir { get; set; }
+    }
 
     public class SancionForm
     {
@@ -211,10 +249,22 @@ else
     List<SancionDTO> sanciones = new();
     List<ParticipanteDTO> participantes = new();
 
-    // Ordenamiento compartido
+    // Ordenamiento y paginación
     SortState sort = new(nameof(SancionDTO.fecha_inicio), false);
+    int totalRegistros;
+    int totalPaginas = 1;
+    int paginaActual = 1;
+    int pageSize = 50;
 
-    void OnSortToggle(string _) { StateHasChanged(); }
+    int PageSize => Math.Max(1, pageSize);
+    bool PuedePaginaAnterior => paginaActual > 1;
+    bool PuedePaginaSiguiente => paginaActual < totalPaginas;
+
+    async Task OnSortToggle(string _)
+    {
+        paginaActual = 1;
+        await CargarSancionesAsync();
+    }
 
     List<SancionDTO> SancionesOrdenadas
     {
@@ -228,8 +278,12 @@ else
                     nameof(SancionDTO.ci_participante) => sort.Asc ? sanciones.OrderBy(s => s.ci_participante) : sanciones.OrderByDescending(s => s.ci_participante),
                     nameof(SancionDTO.nombre) => sort.Asc ? sanciones.OrderBy(s => s.nombre) : sanciones.OrderByDescending(s => s.nombre),
                     nameof(SancionDTO.apellido) => sort.Asc ? sanciones.OrderBy(s => s.apellido) : sanciones.OrderByDescending(s => s.apellido),
-                    nameof(SancionDTO.fecha_inicio) => sort.Asc ? sanciones.OrderBy(s => s.fecha_inicio) : sanciones.OrderByDescending(s => s.fecha_inicio),
-                    nameof(SancionDTO.fecha_fin) => sort.Asc ? sanciones.OrderBy(s => s.fecha_fin) : sanciones.OrderByDescending(s => s.fecha_fin),
+                    nameof(SancionDTO.fecha_inicio) => sort.Asc
+                        ? sanciones.OrderBy(s => s.FechaInicioOrdenable)
+                        : sanciones.OrderByDescending(s => s.FechaInicioOrdenable),
+                    nameof(SancionDTO.fecha_fin) => sort.Asc
+                        ? sanciones.OrderBy(s => s.FechaFinOrdenable)
+                        : sanciones.OrderByDescending(s => s.FechaFinOrdenable),
                     _ => sanciones
                 };
             }
@@ -289,6 +343,7 @@ else
 
     async Task Buscar()
     {
+        paginaActual = 1;
         await CargarSancionesAsync();
     }
 
@@ -304,32 +359,73 @@ else
         apellidoFiltro = null;
         desdeFiltro = null;
         hastaFiltro = null;
-        _ = CargarSancionesAsync();
+        paginaActual = 1;
+        _ = CargarSancionesAsync(resetPage: true);
     }
 
-    async Task CargarSancionesAsync()
+    async Task CargarSancionesAsync(bool resetPage = false)
     {
+        if (resetPage)
+            paginaActual = 1;
+
         loading = true;
         error = null;
         try
         {
             var http = HttpFactory.CreateClient("backend");
             var baseUrl = "/Sanciones/ABM/listar";
+            var size = PageSize;
+            var sortColumn = (sort.Column ?? nameof(SancionDTO.fecha_inicio)).ToLowerInvariant();
             var qs = new Dictionary<string, string?>
             {
-                ["ci_participante"] = ciParticipanteFiltro,
-                ["nombre"] = nombreFiltro,
-                ["apellido"] = apellidoFiltro,
+                ["ci_participante"] = string.IsNullOrWhiteSpace(ciParticipanteFiltro) ? null : ciParticipanteFiltro,
+                ["nombre"] = string.IsNullOrWhiteSpace(nombreFiltro) ? null : nombreFiltro,
+                ["apellido"] = string.IsNullOrWhiteSpace(apellidoFiltro) ? null : apellidoFiltro,
                 ["desde"] = desdeFiltro?.ToString("yyyy-MM-dd"),
-                ["hasta"] = hastaFiltro?.ToString("yyyy-MM-dd")
+                ["hasta"] = hastaFiltro?.ToString("yyyy-MM-dd"),
+                ["limit"] = size.ToString(),
+                ["page"] = paginaActual.ToString(),
+                ["sort_by"] = sortColumn,
+                ["sort_dir"] = sort.Asc ? "asc" : "desc"
             };
             var url = QueryHelpers.AddQueryString(baseUrl, qs!);
             var resp = await http.GetFromJsonAsync<ApiResp<List<SancionDTO>>>(url);
 
             if (resp is null || resp.ok == false)
+            {
                 error = resp?.error ?? "Error al cargar sanciones";
+                sanciones = new();
+                totalRegistros = 0;
+                totalPaginas = 1;
+            }
             else
+            {
                 sanciones = resp.data ?? new();
+                if (resp.meta is not null)
+                {
+                    totalRegistros = resp.meta.total;
+                    if (resp.meta.page_size > 0)
+                    {
+                        pageSize = resp.meta.page_size;
+                        size = resp.meta.page_size;
+                    }
+                    totalPaginas = resp.meta.pages > 0
+                        ? resp.meta.pages
+                        : Math.Max(1, (int)Math.Ceiling(totalRegistros / (double)size));
+                    if (resp.meta.page > 0)
+                        paginaActual = resp.meta.page;
+                }
+                else
+                {
+                    totalRegistros = sanciones.Count;
+                    totalPaginas = Math.Max(1, (int)Math.Ceiling(totalRegistros / (double)size));
+                }
+
+                if (paginaActual > totalPaginas)
+                    paginaActual = totalPaginas;
+                if (paginaActual < 1)
+                    paginaActual = 1;
+            }
         }
         catch (Exception ex)
         {
@@ -340,6 +436,56 @@ else
             loading = false;
             StateHasChanged();
         }
+    }
+
+    async Task CambiarPagina(int nuevaPagina)
+    {
+        if (loading || nuevaPagina < 1 || nuevaPagina > totalPaginas || nuevaPagina == paginaActual)
+            return;
+
+        paginaActual = nuevaPagina;
+        await CargarSancionesAsync();
+    }
+
+    async Task IrPaginaAnterior() => await CambiarPagina(paginaActual - 1);
+
+    async Task IrPaginaSiguiente() => await CambiarPagina(paginaActual + 1);
+
+    IEnumerable<PaginationEntry> PaginationItems => BuildPagination(paginaActual, totalPaginas);
+
+    static IEnumerable<PaginationEntry> BuildPagination(int current, int total)
+    {
+        var items = new List<PaginationEntry>();
+        if (total <= 7)
+        {
+            for (int i = 1; i <= total; i++)
+                items.Add(new PaginationEntry(i, i == current, false));
+            return items;
+        }
+
+        void AddPage(int page) => items.Add(new PaginationEntry(page, page == current, false));
+
+        AddPage(1);
+
+        int start = Math.Max(2, current - 2);
+        int end = Math.Min(total - 1, current + 2);
+
+        if (start > 2)
+            items.Add(PaginationEntry.Ellipsis);
+
+        for (int i = start; i <= end; i++)
+            AddPage(i);
+
+        if (end < total - 1)
+            items.Add(PaginationEntry.Ellipsis);
+
+        AddPage(total);
+        return items;
+    }
+
+    record PaginationEntry(int? Page, bool IsCurrent, bool IsEllipsis)
+    {
+        public static PaginationEntry Ellipsis => new(null, false, true);
     }
 
     async Task CargarParticipantesAsync()
