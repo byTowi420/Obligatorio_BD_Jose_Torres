@@ -1,6 +1,6 @@
 {
   "Version": 1,
-  "Hash": "X7jyZRHoyUIbDqMF/c5hVorDZwZaH7pdmNyKYVduYHM=",
+  "Hash": "GNYbmsvv1eXLo/2AxvM+LObv/uU8DKVrivK4inQmIOQ=",
   "Source": "FRONT_BD",
   "BasePath": "_content/FRONT_BD",
   "Mode": "Default",
@@ -10,17 +10,17 @@
     {
       "Name": "FRONT_BD\\wwwroot",
       "Source": "FRONT_BD",
-      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\",
+      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\",
       "BasePath": "_content/FRONT_BD",
       "Pattern": "**"
     }
   ],
   "Assets": [
     {
-      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\obj\\Debug\\net8.0\\scopedcss\\bundle\\FRONT_BD.styles.css",
+      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\obj\\Debug\\net8.0\\scopedcss\\bundle\\FRONT_BD.styles.css",
       "SourceId": "FRONT_BD",
       "SourceType": "Computed",
-      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\obj\\Debug\\net8.0\\scopedcss\\bundle\\",
+      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\obj\\Debug\\net8.0\\scopedcss\\bundle\\",
       "BasePath": "_content/FRONT_BD",
       "RelativePath": "FRONT_BD.styles.css",
       "AssetKind": "All",
@@ -33,13 +33,13 @@
       "AssetTraitValue": "ApplicationBundle",
       "CopyToOutputDirectory": "Never",
       "CopyToPublishDirectory": "PreserveNewest",
-      "OriginalItemSpec": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\obj\\Debug\\net8.0\\scopedcss\\bundle\\FRONT_BD.styles.css"
+      "OriginalItemSpec": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\obj\\Debug\\net8.0\\scopedcss\\bundle\\FRONT_BD.styles.css"
     },
     {
-      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\obj\\Debug\\net8.0\\scopedcss\\projectbundle\\FRONT_BD.bundle.scp.css",
+      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\obj\\Debug\\net8.0\\scopedcss\\projectbundle\\FRONT_BD.bundle.scp.css",
       "SourceId": "FRONT_BD",
       "SourceType": "Computed",
-      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\obj\\Debug\\net8.0\\scopedcss\\projectbundle\\",
+      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\obj\\Debug\\net8.0\\scopedcss\\projectbundle\\",
       "BasePath": "_content/FRONT_BD",
       "RelativePath": "FRONT_BD.bundle.scp.css",
       "AssetKind": "All",
@@ -52,13 +52,13 @@
       "AssetTraitValue": "ProjectBundle",
       "CopyToOutputDirectory": "Never",
       "CopyToPublishDirectory": "PreserveNewest",
-      "OriginalItemSpec": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\obj\\Debug\\net8.0\\scopedcss\\projectbundle\\FRONT_BD.bundle.scp.css"
+      "OriginalItemSpec": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\obj\\Debug\\net8.0\\scopedcss\\projectbundle\\FRONT_BD.bundle.scp.css"
     },
     {
-      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\app.css",
+      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\app.css",
       "SourceId": "FRONT_BD",
       "SourceType": "Discovered",
-      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\",
+      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\",
       "BasePath": "_content/FRONT_BD",
       "RelativePath": "app.css",
       "AssetKind": "All",
@@ -74,10 +74,10 @@
       "OriginalItemSpec": "wwwroot\\app.css"
     },
     {
-      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\bootstrap\\bootstrap.min.css",
+      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\bootstrap\\bootstrap.min.css",
       "SourceId": "FRONT_BD",
       "SourceType": "Discovered",
-      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\",
+      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\",
       "BasePath": "_content/FRONT_BD",
       "RelativePath": "bootstrap/bootstrap.min.css",
       "AssetKind": "All",
@@ -93,10 +93,10 @@
       "OriginalItemSpec": "wwwroot\\bootstrap\\bootstrap.min.css"
     },
     {
-      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\bootstrap\\bootstrap.min.css.map",
+      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\bootstrap\\bootstrap.min.css.map",
       "SourceId": "FRONT_BD",
       "SourceType": "Discovered",
-      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\",
+      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\",
       "BasePath": "_content/FRONT_BD",
       "RelativePath": "bootstrap/bootstrap.min.css.map",
       "AssetKind": "All",
@@ -112,10 +112,10 @@
       "OriginalItemSpec": "wwwroot\\bootstrap\\bootstrap.min.css.map"
     },
     {
-      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\favicon.png",
+      "Identity": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\favicon.png",
       "SourceId": "FRONT_BD",
       "SourceType": "Discovered",
-      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\Obligatorio_BD_Jose_Torres\\front\\wwwroot\\",
+      "ContentRoot": "C:\\Users\\Usuario\\OneDrive - Universidad Católica del Uruguay\\VS CODE\\Programacion II\\backupObligatorio\\front\\wwwroot\\",
       "BasePath": "_content/FRONT_BD",
       "RelativePath": "favicon.png",
       "AssetKind": "All",
