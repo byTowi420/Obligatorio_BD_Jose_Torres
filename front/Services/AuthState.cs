@@ -17,9 +17,11 @@ public sealed class AuthState
     private bool _isAuthenticated;
     private string? _email;
     private string? _token;
+    private string? _role;
 
     private const string TokenStorageKey = "reservas.auth.token";
     private const string EmailStorageKey = "reservas.auth.email";
+    private const string RoleStorageKey = "reservas.auth.role";
 
     public AuthState(IHttpClientFactory httpFactory, IJSRuntime js, CookieContainer cookies, Uri backendBaseUri)
     {
@@ -32,6 +34,7 @@ public sealed class AuthState
     public bool IsAuthenticated => _isAuthenticated;
     public string? Email => _email;
     public string? Token => _token;
+    public string? Role => _role;
     public bool SessionLoaded => _sessionLoaded;
 
     public event Action? AuthenticationStateChanged;
@@ -83,7 +86,7 @@ public sealed class AuthState
             var payload = await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>();
             if (payload?.ok == true && payload.data is not null)
             {
-                UpdateState(true, payload.data.email, _token, persist: true);
+                UpdateState(true, payload.data.email, _token, payload.data.role, persist: true);
                 _sessionLoaded = true;
                 return;
             }
@@ -109,19 +112,19 @@ public sealed class AuthState
             var payload = await response.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>();
             if (response.IsSuccessStatusCode && payload?.ok == true && payload.data is not null)
             {
-                UpdateState(true, payload.data.email, payload.data.token, persist: true);
+                UpdateState(true, payload.data.email, payload.data.token, payload.data.role, persist: true);
                 await RefreshAsync();
                 _sessionLoaded = true;
                 return (true, null);
             }
 
             var error = payload?.error ?? "Credenciales inválidas.";
-            UpdateState(false, null, null, persist: true);
+            UpdateState(false, null, null, null, persist: true);
             return (false, error);
         }
         catch (Exception ex)
         {
-            UpdateState(false, null, null, persist: true);
+            UpdateState(false, null, null, null, persist: true);
             return (false, ex.Message);
         }
     }
@@ -139,14 +142,14 @@ public sealed class AuthState
         }
         finally
         {
-            UpdateState(false, null, null, persist: true);
+            UpdateState(false, null, null, null, persist: true);
             _sessionLoaded = true;
         }
     }
 
     internal void MarkUnauthorized()
     {
-        UpdateState(false, null, null, persist: true);
+        UpdateState(false, null, null, null, persist: true);
         AuthenticationStateChanged?.Invoke();
         _sessionLoaded = true;
     }
@@ -164,7 +167,7 @@ public sealed class AuthState
         }
         else
         {
-            UpdateState(false, null, null, persist: false);
+            UpdateState(false, null, null, null, persist: false);
             _sessionLoaded = true;
         }
     }
@@ -175,13 +178,23 @@ public sealed class AuthState
             await RefreshFromStorageAsync();
     }
 
-    private void UpdateState(bool isAuthenticated, string? email, string? token, bool persist)
+    private void UpdateState(bool isAuthenticated, string? email, string? token, string? role, bool persist)
     {
         var previousToken = _token;
-        var changed = _isAuthenticated != isAuthenticated || _email != email || previousToken != token;
+        var previousRole = _role;
+        var normalizedRole = isAuthenticated && !string.IsNullOrWhiteSpace(role)
+            ? role!.Trim().ToLowerInvariant()
+            : null;
+
+        var changed = _isAuthenticated != isAuthenticated
+                      || _email != email
+                      || previousToken != token
+                      || !string.Equals(previousRole, normalizedRole, StringComparison.Ordinal);
+
         _isAuthenticated = isAuthenticated;
         _email = email;
         _token = token;
+        _role = normalizedRole;
 
         if (persist)
         {
@@ -235,10 +248,13 @@ public sealed class AuthState
         {
             var token = await _js.InvokeAsync<string?>("localStorage.getItem", TokenStorageKey);
             var email = await _js.InvokeAsync<string?>("localStorage.getItem", EmailStorageKey);
+            var role = await _js.InvokeAsync<string?>("localStorage.getItem", RoleStorageKey);
 
             if (!string.IsNullOrWhiteSpace(token))
             {
-                UpdateState(true, string.IsNullOrWhiteSpace(email) ? null : email, token, persist: false);
+                var normalizedEmail = string.IsNullOrWhiteSpace(email) ? null : email;
+                var storedRole = string.IsNullOrWhiteSpace(role) ? null : role;
+                UpdateState(true, normalizedEmail, token, storedRole, persist: false);
             }
         }
         catch
@@ -255,11 +271,13 @@ public sealed class AuthState
             {
                 await _js.InvokeVoidAsync("localStorage.setItem", TokenStorageKey, _token);
                 await _js.InvokeVoidAsync("localStorage.setItem", EmailStorageKey, _email ?? string.Empty);
+                await _js.InvokeVoidAsync("localStorage.setItem", RoleStorageKey, _role ?? string.Empty);
             }
             else
             {
                 await _js.InvokeVoidAsync("localStorage.removeItem", TokenStorageKey);
                 await _js.InvokeVoidAsync("localStorage.removeItem", EmailStorageKey);
+                await _js.InvokeVoidAsync("localStorage.removeItem", RoleStorageKey);
             }
         }
         catch
@@ -269,8 +287,8 @@ public sealed class AuthState
     }
 
     private record ApiResponse<T>(bool ok, T? data, string? error, object? meta);
-    private record LoginResponse(string token, string email);
-    private record UserResponse(string email);
+    private record LoginResponse(string token, string email, string? role);
+    private record UserResponse(string email, string? role);
 }
 
 

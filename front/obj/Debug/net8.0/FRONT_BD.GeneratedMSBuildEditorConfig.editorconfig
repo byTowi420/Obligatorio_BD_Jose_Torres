@@ -34,10 +34,6 @@ build_metadata.AdditionalFiles.CssScope =
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xIaXN0UGFydGljaXBhbnRlcy5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
-[C:/Users/Usuario/OneDrive - Universidad Católica del Uruguay/VS CODE/Programacion II/backupObligatorio/front/Components/Pages/Home.razor]
-build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xIb21lLnJhem9y
-build_metadata.AdditionalFiles.CssScope = 
-
 [C:/Users/Usuario/OneDrive - Universidad Católica del Uruguay/VS CODE/Programacion II/backupObligatorio/front/Components/Pages/Login.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xMb2dpbi5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
@@ -125,3 +121,7 @@ build_metadata.AdditionalFiles.CssScope = b-cvh9t1wjsq
 [C:/Users/Usuario/OneDrive - Universidad Católica del Uruguay/VS CODE/Programacion II/backupObligatorio/front/Components/Layout/NavMenu.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xMYXlvdXRcTmF2TWVudS5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = b-xt1uvwn8ie
+
+[C:/Users/Usuario/OneDrive - Universidad Católica del Uruguay/VS CODE/Programacion II/backupObligatorio/front/Components/Pages/Home.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xIb21lLnJhem9y
+build_metadata.AdditionalFiles.CssScope = b-uejzvfu368

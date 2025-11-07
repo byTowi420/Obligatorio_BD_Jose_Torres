@@ -213,10 +213,36 @@ def query_turno_existe(id_turno):
 # Listar participantes de una reserva
 def query_listar_participantes_reserva(id_reserva):
     sql = """
-        SELECT rp.ci_participante AS ci, p.nombre, p.apellido, p.email,
-               CAST(rp.asistencia AS UNSIGNED) AS asistencia
+        SELECT rp.ci_participante AS ci,
+               p.nombre,
+               p.apellido,
+               p.email,
+               CAST(rp.asistencia AS UNSIGNED) AS asistencia,
+               CASE
+                   WHEN EXISTS (
+                       SELECT 1
+                       FROM sancion_participante sp
+                       WHERE sp.ci_participante = p.ci
+                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                   ) THEN 1
+                   ELSE 0
+               END AS sancionado,
+               CASE
+                   WHEN compat.es_docente = 1 THEN 'docente'
+                   WHEN compat.es_posgrado = 1 THEN 'posgrado'
+                   ELSE 'libre'
+               END AS tipo_sala_admite
         FROM reserva_participante rp
         JOIN participante p ON rp.ci_participante = p.ci
+        LEFT JOIN (
+            SELECT
+                ppa.ci_participante,
+                MAX(CASE WHEN ppa.rol = 'docente' THEN 1 ELSE 0 END) AS es_docente,
+                MAX(CASE WHEN pa.tipo = 'posgrado' THEN 1 ELSE 0 END) AS es_posgrado
+            FROM participante_programa_academico ppa
+            JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
+            GROUP BY ppa.ci_participante
+        ) AS compat ON compat.ci_participante = p.ci
         WHERE rp.id_reserva = %s
         ORDER BY p.apellido, p.nombre
     """
@@ -348,7 +374,7 @@ def query_eliminar_participante(ci):
 
 # Auth helpers
 def query_login_obtener(correo):
-    sql = "SELECT correo, contrasenia FROM login WHERE correo = %s"
+    sql = "SELECT correo, contrasenia, rango FROM login WHERE correo = %s"
     return fetch_one(sql, (correo,))
 
 
@@ -553,3 +579,149 @@ def query_listar_turnos_disponibles(nombre_sala, edificio, fecha, id_reserva_exc
             ORDER BY t.hora_inicio
         """
         return fetch_all(sql, (nombre_sala, edificio, fecha))
+
+
+def query_participante_por_correo(correo):
+    sql = """
+        SELECT p.ci,
+               p.nombre,
+               p.apellido,
+               p.email,
+               CASE
+                   WHEN EXISTS (
+                       SELECT 1
+                       FROM sancion_participante sp
+                       WHERE sp.ci_participante = p.ci
+                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                   ) THEN 1
+                   ELSE 0
+               END AS sancionado,
+               CASE
+                   WHEN compat.es_docente = 1 THEN 'docente'
+                   WHEN compat.es_posgrado = 1 THEN 'posgrado'
+                   ELSE 'libre'
+               END AS tipo_sala_admite
+        FROM participante p
+        LEFT JOIN (
+            SELECT
+                ppa.ci_participante,
+                MAX(CASE WHEN ppa.rol = 'docente' THEN 1 ELSE 0 END) AS es_docente,
+                MAX(CASE WHEN pa.tipo = 'posgrado' THEN 1 ELSE 0 END) AS es_posgrado
+            FROM participante_programa_academico ppa
+            JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
+            GROUP BY ppa.ci_participante
+        ) AS compat ON compat.ci_participante = p.ci
+        WHERE p.email = %s
+    """
+    return fetch_one(sql, (correo,))
+
+
+def query_reservas_por_turno(edificio, fecha, id_turno):
+    sql = """
+        SELECT id_reserva,
+               nombre_sala,
+               estado
+        FROM reserva
+        WHERE edificio = %s
+          AND fecha = %s
+          AND id_turno = %s
+    """
+    return fetch_all(sql, (edificio, fecha, id_turno))
+
+
+def query_obtener_reserva_por_slot(nombre_sala, edificio, fecha, id_turno):
+    sql = """
+        SELECT id_reserva
+        FROM reserva
+        WHERE nombre_sala = %s
+          AND edificio = %s
+          AND fecha = %s
+          AND id_turno = %s
+        LIMIT 1
+    """
+    return fetch_one(sql, (nombre_sala, edificio, fecha, id_turno))
+
+
+def query_listar_participantes_detallado(busqueda=None):
+    base_sql = """
+        SELECT p.ci,
+               p.nombre,
+               p.apellido,
+               p.email,
+               CASE
+                   WHEN EXISTS (
+                       SELECT 1
+                       FROM sancion_participante sp
+                       WHERE sp.ci_participante = p.ci
+                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                   ) THEN 1
+                   ELSE 0
+               END AS sancionado,
+               CASE
+                   WHEN compat.es_docente = 1 THEN 'docente'
+                   WHEN compat.es_posgrado = 1 THEN 'posgrado'
+                   ELSE 'libre'
+               END AS tipo_sala_admite
+        FROM participante p
+        LEFT JOIN (
+            SELECT
+                ppa.ci_participante,
+                MAX(CASE WHEN ppa.rol = 'docente' THEN 1 ELSE 0 END) AS es_docente,
+                MAX(CASE WHEN pa.tipo = 'posgrado' THEN 1 ELSE 0 END) AS es_posgrado
+            FROM participante_programa_academico ppa
+            JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
+            GROUP BY ppa.ci_participante
+        ) AS compat ON compat.ci_participante = p.ci
+    """
+    params = ()
+    if busqueda:
+        pattern = f"%{busqueda.lower()}%"
+        base_sql += """
+        WHERE LOWER(p.nombre) LIKE %s
+           OR LOWER(p.apellido) LIKE %s
+           OR LOWER(p.ci) LIKE %s
+           OR LOWER(p.email) LIKE %s
+        """
+        params = (pattern, pattern, pattern, pattern)
+    base_sql += """
+        ORDER BY p.apellido, p.nombre
+    """
+    return fetch_all(base_sql, params)
+
+
+def query_participantes_detalle_por_ci(ci_list):
+    if not ci_list:
+        return []
+    placeholders = ", ".join(["%s"] * len(ci_list))
+    sql = f"""
+        SELECT p.ci,
+               p.nombre,
+               p.apellido,
+               p.email,
+               CASE
+                   WHEN EXISTS (
+                       SELECT 1
+                       FROM sancion_participante sp
+                       WHERE sp.ci_participante = p.ci
+                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                   ) THEN 1
+                   ELSE 0
+               END AS sancionado,
+               CASE
+                   WHEN compat.es_docente = 1 THEN 'docente'
+                   WHEN compat.es_posgrado = 1 THEN 'posgrado'
+                   ELSE 'libre'
+               END AS tipo_sala_admite
+        FROM participante p
+        LEFT JOIN (
+            SELECT
+                ppa.ci_participante,
+                MAX(CASE WHEN ppa.rol = 'docente' THEN 1 ELSE 0 END) AS es_docente,
+                MAX(CASE WHEN pa.tipo = 'posgrado' THEN 1 ELSE 0 END) AS es_posgrado
+            FROM participante_programa_academico ppa
+            JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
+            GROUP BY ppa.ci_participante
+        ) AS compat ON compat.ci_participante = p.ci
+        WHERE p.ci IN ({placeholders})
+    """
+    return fetch_all(sql, tuple(ci_list))

@@ -2,6 +2,8 @@
 @implements IDisposable
 @inject AuthState Auth
 @inject NavigationManager Nav
+@using FRONT_BD.Services
+@using Microsoft.AspNetCore.Components.Routing
 
 @if (!isReady)
 {
@@ -49,12 +51,17 @@ else
     protected override async Task OnInitializedAsync()
     {
         Auth.AuthenticationStateChanged += HandleAuthChanged;
+        Nav.LocationChanged += HandleLocationChanged;
         await Auth.InitializeAsync();
         isReady = true;
 
         if (Auth.SessionLoaded && !Auth.IsAuthenticated)
         {
             NavigateIfDifferent("/login");
+        }
+        else
+        {
+            EnsureRouteAllowed();
         }
     }
 
@@ -66,9 +73,13 @@ else
             {
                 NavigateIfDifferent("/login");
             }
-            else if (IsLoginRoute(Nav.Uri))
+            else
             {
-                NavigateIfDifferent("/");
+                if (IsLoginRoute(Nav.Uri))
+                {
+                    NavigateIfDifferent("/");
+                }
+                EnsureRouteAllowed();
             }
 
             StateHasChanged();
@@ -89,6 +100,30 @@ else
         {
             Nav.NavigateTo(target);
         }
+    }
+
+    void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        InvokeAsync(() =>
+        {
+            EnsureRouteAllowed();
+            return Task.CompletedTask;
+        });
+    }
+
+    void EnsureRouteAllowed()
+    {
+        if (!Auth.SessionLoaded || !Auth.IsAuthenticated)
+            return;
+
+        if (IsLoginRoute(Nav.Uri))
+            return;
+
+        var path = new Uri(Nav.Uri).AbsolutePath;
+        if (RolePermissions.CanAccessRoute(Auth.Role, path))
+            return;
+
+        NavigateIfDifferent("/");
     }
 
     async Task CerrarSesion()
@@ -116,9 +151,16 @@ else
         if (firstRender)
         {
             await Auth.EnsureSessionRestoredAsync();
-            if (Auth.SessionLoaded && !Auth.IsAuthenticated)
+            if (Auth.SessionLoaded)
             {
-                NavigateIfDifferent("/login");
+                if (!Auth.IsAuthenticated)
+                {
+                    NavigateIfDifferent("/login");
+                }
+                else
+                {
+                    EnsureRouteAllowed();
+                }
             }
 
             StateHasChanged();
@@ -128,5 +170,6 @@ else
     public void Dispose()
     {
         Auth.AuthenticationStateChanged -= HandleAuthChanged;
+        Nav.LocationChanged -= HandleLocationChanged;
     }
 }
