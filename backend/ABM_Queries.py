@@ -1,4 +1,4 @@
-# ABM_Queries.py
+﻿# ABM_Queries.py
 from db import fetch_all, fetch_one, execute
 
 # ==================== SALAS ====================
@@ -15,6 +15,7 @@ def query_listar_salas(nombre_sala=None, edificio=None, tipo_sala=None):
         WHERE s.nombre_sala LIKE %s
           AND s.edificio LIKE %s
           AND s.tipo_sala LIKE %s
+          AND s.eliminada = 0
         ORDER BY s.edificio, s.nombre_sala
     """
     return fetch_all(sql, (nombre_sala, edificio, tipo_sala))
@@ -24,7 +25,7 @@ def query_obtener_sala(nombre_sala, edificio):
     sql = """
         SELECT nombre_sala, edificio, capacidad, tipo_sala
         FROM sala
-        WHERE nombre_sala = %s AND edificio = %s
+        WHERE nombre_sala = %s AND edificio = %s AND eliminada = 0
     """
     return fetch_one(sql, (nombre_sala, edificio))
 
@@ -41,15 +42,16 @@ def query_actualizar_sala(nombre_sala_old, edificio_old, nombre_sala_new, edific
     sql = """
         UPDATE sala
         SET nombre_sala = %s, edificio = %s, capacidad = %s, tipo_sala = %s
-        WHERE nombre_sala = %s AND edificio = %s
+        WHERE nombre_sala = %s AND edificio = %s AND eliminada = 0
     """
     return execute(sql, (nombre_sala_new, edificio_new, capacidad, tipo_sala, nombre_sala_old, edificio_old))
 
 # Eliminar una sala //La sala no debe tener reservas para ser borrada, es FK de reservas
 def query_eliminar_sala(nombre_sala, edificio):
     sql = """
-        DELETE FROM sala
-        WHERE nombre_sala = %s AND edificio = %s
+        UPDATE sala
+        SET eliminada = 1
+        WHERE nombre_sala = %s AND edificio = %s AND eliminada = 0
     """
     return execute(sql, (nombre_sala, edificio))
 
@@ -154,6 +156,42 @@ def query_obtener_reserva(id_reserva):
     """
     return fetch_one(sql, (id_reserva,))
 
+def query_listar_reservas_participante(ci_participante, limit=100, offset=0):
+    limit = max(1, int(limit or 100))
+    offset = max(0, int(offset or 0))
+
+    sql = """
+        SELECT
+            r.id_reserva,
+            r.nombre_sala,
+            r.edificio,
+            r.fecha,
+            DATE_FORMAT(r.fecha, '%Y-%m-%d') AS fecha_iso,
+            DATE_FORMAT(r.fecha, '%d/%m/%Y') AS fecha_legible,
+            r.estado,
+            r.id_turno,
+            TIME_FORMAT(t.hora_inicio, '%H:%i') AS hora_inicio,
+            TIME_FORMAT(t.hora_fin, '%H:%i') AS hora_fin,
+            s.capacidad,
+            s.tipo_sala,
+            (
+                SELECT COUNT(*)
+                FROM reserva_participante rp2
+                WHERE rp2.id_reserva = r.id_reserva
+            ) AS participantes,
+            rp_usuario.rol AS rol_usuario
+        FROM reserva r
+        JOIN turno t ON t.id_turno = r.id_turno
+        JOIN sala s ON s.nombre_sala = r.nombre_sala AND s.edificio = r.edificio
+        JOIN reserva_participante rp_usuario
+            ON rp_usuario.id_reserva = r.id_reserva
+           AND rp_usuario.ci_participante = %s
+        WHERE r.estado <> 'eliminada'
+        ORDER BY r.fecha DESC, t.hora_inicio DESC, r.id_reserva DESC
+        LIMIT %s OFFSET %s
+    """
+    return fetch_all(sql, (ci_participante, limit, offset))
+
 # Crear una reserva
 def query_crear_reserva_abm(nombre_sala, edificio, fecha, id_turno, estado='activa'):
     sql = """
@@ -171,6 +209,23 @@ def query_actualizar_reserva(id_reserva, nombre_sala, edificio, fecha, id_turno,
     """
     return execute(sql, (nombre_sala, edificio, fecha, id_turno, estado, id_reserva))
 
+# Actualizar únicamente el estado de una reserva
+def query_actualizar_estado_reserva(id_reserva, estado):
+    sql = """
+        UPDATE reserva
+        SET estado = %s
+        WHERE id_reserva = %s
+    """
+    return execute(sql, (estado, id_reserva))
+
+# Eliminar todos los participantes de una reserva
+def query_eliminar_participantes_reserva(id_reserva):
+    sql = """
+        DELETE FROM reserva_participante
+        WHERE id_reserva = %s
+    """
+    return execute(sql, (id_reserva,))
+
 # Eliminar una reserva
 def query_eliminar_reserva(id_reserva):
     sql = """
@@ -178,6 +233,20 @@ def query_eliminar_reserva(id_reserva):
         WHERE id_reserva = %s
     """
     return execute(sql, (id_reserva,))
+
+# Finalizar reservas activas cuyo turno ya terminó
+def query_finalizar_reservas_vencidas():
+    sql = """
+        UPDATE reserva r
+        JOIN turno t ON t.id_turno = r.id_turno
+        SET r.estado = 'finalizada'
+        WHERE r.estado = 'activa'
+          AND (
+              r.fecha < CURDATE()
+              OR (r.fecha = CURDATE() AND TIME(t.hora_fin) <= CURTIME())
+          )
+    """
+    return execute(sql)
 
 # Listar turnos disponibles
 def query_listar_turnos():
@@ -190,12 +259,23 @@ def query_listar_turnos():
     """
     return fetch_all(sql)
 
+def query_obtener_turno(id_turno):
+    sql = """
+        SELECT id_turno,
+               TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio,
+               TIME_FORMAT(hora_fin, '%H:%i') AS hora_fin
+        FROM turno
+        WHERE id_turno = %s
+        LIMIT 1
+    """
+    return fetch_one(sql, (id_turno,))
+
 # Verificar si sala existe
 def query_sala_existe(nombre_sala, edificio):
     sql = """
         SELECT COUNT(*) as existe
         FROM sala
-        WHERE nombre_sala = %s AND edificio = %s
+        WHERE nombre_sala = %s AND edificio = %s AND eliminada = 0
     """
     result = fetch_one(sql, (nombre_sala, edificio))
     return result['existe'] > 0 if result else False
@@ -218,15 +298,18 @@ def query_listar_participantes_reserva(id_reserva):
                p.apellido,
                p.email,
                CAST(rp.asistencia AS UNSIGNED) AS asistencia,
-               CASE
-                   WHEN EXISTS (
-                       SELECT 1
-                       FROM sancion_participante sp
-                       WHERE sp.ci_participante = p.ci
-                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
-                   ) THEN 1
-                   ELSE 0
-               END AS sancionado,
+               rp.rol,
+               DATE_FORMAT(rp.fecha_solicitud_reserva, '%Y-%m-%dT%H:%i:%S') AS fecha_solicitud_reserva,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1
+                        FROM sancion_participante sp
+                        WHERE sp.ci_participante = p.ci
+                          AND sp.eliminada = 0
+                          AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                    ) THEN 1
+                    ELSE 0
+                END AS sancionado,
                CASE
                    WHEN compat.es_docente = 1 THEN 'docente'
                    WHEN compat.es_posgrado = 1 THEN 'posgrado'
@@ -244,17 +327,18 @@ def query_listar_participantes_reserva(id_reserva):
             GROUP BY ppa.ci_participante
         ) AS compat ON compat.ci_participante = p.ci
         WHERE rp.id_reserva = %s
+          AND p.eliminada = 0
         ORDER BY p.apellido, p.nombre
     """
     return fetch_all(sql, (id_reserva,))
 
 # Agregar participante a reserva
-def query_agregar_participante_reserva(id_reserva, ci_participante):
+def query_agregar_participante_reserva(id_reserva, ci_participante, rol="participante"):
     sql = """
-        INSERT INTO reserva_participante (ci_participante, id_reserva, asistencia)
-        VALUES (%s, %s, FALSE)
+        INSERT INTO reserva_participante (ci_participante, id_reserva, rol, asistencia)
+        VALUES (%s, %s, %s, FALSE)
     """
-    return execute(sql, (ci_participante, id_reserva))
+    return execute(sql, (ci_participante, id_reserva, rol))
 
 # Eliminar participante de reserva
 def query_eliminar_participante_reserva(id_reserva, ci_participante):
@@ -263,6 +347,33 @@ def query_eliminar_participante_reserva(id_reserva, ci_participante):
         WHERE id_reserva = %s AND ci_participante = %s
     """
     return execute(sql, (id_reserva, ci_participante))
+
+def query_reserva_tiene_rol(id_reserva, rol):
+    sql = """
+        SELECT COUNT(*) AS total
+        FROM reserva_participante
+        WHERE id_reserva = %s AND rol = %s
+    """
+    result = fetch_one(sql, (id_reserva, rol))
+    return bool(result and result.get("total", 0) > 0)
+
+def query_obtener_reserva_participante(id_reserva, ci_participante):
+    sql = """
+        SELECT ci_participante, rol
+        FROM reserva_participante
+        WHERE id_reserva = %s AND ci_participante = %s
+        LIMIT 1
+    """
+    return fetch_one(sql, (id_reserva, ci_participante))
+
+def query_reserva_incluye_participante(id_reserva, ci_participante):
+    sql = """
+        SELECT COUNT(*) AS total
+        FROM reserva_participante
+        WHERE id_reserva = %s AND ci_participante = %s
+    """
+    result = fetch_one(sql, (id_reserva, ci_participante))
+    return bool(result and result.get("total", 0) > 0)
 
 # Actualizar asistencia de participante
 def query_actualizar_asistencia(id_reserva, ci_participante, asistencia):
@@ -274,21 +385,26 @@ def query_actualizar_asistencia(id_reserva, ci_participante, asistencia):
     return execute(sql, (asistencia, id_reserva, ci_participante))
 
 # Listar participantes disponibles (no en la reserva, incluye sancionados)
-def query_listar_participantes_disponibles(id_reserva):
+def query_listar_participantes_disponibles(id_reserva, busqueda=None):
+    filtro_busqueda = None
+    if busqueda and busqueda.strip():
+        filtro_busqueda = f"%{busqueda.strip()}%"
+
     sql = """
         SELECT p.ci,
                p.nombre,
                p.apellido,
                p.email,
-               CASE
-                   WHEN EXISTS (
-                       SELECT 1
-                       FROM sancion_participante sp
-                       WHERE sp.ci_participante = p.ci
-                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
-                   ) THEN 1
-                   ELSE 0
-               END AS sancionado,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1
+                        FROM sancion_participante sp
+                        WHERE sp.ci_participante = p.ci
+                          AND sp.eliminada = 0
+                          AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                    ) THEN 1
+                    ELSE 0
+                END AS sancionado,
                CASE
                    WHEN compat.es_docente = 1 THEN 'docente'
                    WHEN compat.es_posgrado = 1 THEN 'posgrado'
@@ -304,20 +420,29 @@ def query_listar_participantes_disponibles(id_reserva):
             JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
             GROUP BY ppa.ci_participante
         ) AS compat ON compat.ci_participante = p.ci
-        WHERE p.ci NOT IN (
+        WHERE p.eliminada = 0
+          AND p.ci NOT IN (
             SELECT rp.ci_participante
             FROM reserva_participante rp
             WHERE rp.id_reserva = %s
         )
+        {busqueda_condicion}
         ORDER BY p.nombre, p.apellido
     """
-    return fetch_all(sql, (id_reserva,))
+    busqueda_condicion = ""
+    params = [id_reserva]
+    if filtro_busqueda:
+        busqueda_condicion = " AND (p.ci LIKE %s OR p.nombre LIKE %s OR p.apellido LIKE %s OR p.email LIKE %s)"
+        params.extend([filtro_busqueda, filtro_busqueda, filtro_busqueda, filtro_busqueda])
+    sql = sql.format(busqueda_condicion=busqueda_condicion)
+    return fetch_all(sql, tuple(params))
 
 # Listar salas disponibles (para dropdown)
 def query_listar_salas_disponibles():
     sql = """
         SELECT nombre_sala, edificio, capacidad, tipo_sala
         FROM sala
+        WHERE eliminada = 0
         ORDER BY edificio, nombre_sala
     """
     return fetch_all(sql)
@@ -334,6 +459,7 @@ def query_listar_participantes_abm(nombre=None, apellido=None):
         FROM participante p
         WHERE p.nombre LIKE %s
           AND p.apellido LIKE %s
+          AND p.eliminada = 0
         ORDER BY p.apellido, p.nombre
     """
     return fetch_all(sql, (nombre, apellido))
@@ -343,7 +469,7 @@ def query_obtener_participante(ci):
     sql = """
         SELECT ci, nombre, apellido, email
         FROM participante
-        WHERE ci = %s
+        WHERE ci = %s AND eliminada = 0
     """
     return fetch_one(sql, (ci,))
 
@@ -360,15 +486,16 @@ def query_actualizar_participante(ci, nombre, apellido, email):
     sql = """
         UPDATE participante
         SET nombre = %s, apellido = %s, email = %s
-        WHERE ci = %s
+        WHERE ci = %s AND eliminada = 0
     """
     return execute(sql, (nombre, apellido, email, ci))
 
 # Eliminar un participante
 def query_eliminar_participante(ci):
     sql = """
-        DELETE FROM participante
-        WHERE ci = %s
+        UPDATE participante
+        SET eliminada = 1
+        WHERE ci = %s AND eliminada = 0
     """
     return execute(sql, (ci,))
 
@@ -421,6 +548,8 @@ def query_listar_sanciones_abm(
           AND p.apellido LIKE %s
           AND sp.fecha_inicio <= %s
           AND sp.fecha_fin >= %s
+          AND sp.eliminada = 0
+          AND p.eliminada = 0
         ORDER BY {sort_column_sql} {sort_direction_sql}, sp.fecha_inicio DESC, sp.fecha_fin DESC
         LIMIT %s OFFSET %s
     """
@@ -443,6 +572,8 @@ def query_listar_sanciones_abm_total(ci_participante=None, nombre=None, apellido
           AND p.apellido LIKE %s
           AND sp.fecha_inicio <= %s
           AND sp.fecha_fin >= %s
+          AND sp.eliminada = 0
+          AND p.eliminada = 0
     """
     result = fetch_one(sql, (ci_participante, nombre, apellido, fecha_hasta, fecha_desde))
     return result["total"] if result else 0
@@ -457,6 +588,8 @@ def query_obtener_sancion(ci_participante, fecha_inicio, fecha_fin):
         WHERE sp.ci_participante = %s
           AND sp.fecha_inicio = %s
           AND sp.fecha_fin = %s
+          AND sp.eliminada = 0
+          AND p.eliminada = 0
     """
     return fetch_one(sql, (ci_participante, fecha_inicio, fecha_fin))
 
@@ -476,22 +609,25 @@ def query_actualizar_sancion(ci_old, fecha_inicio_old, fecha_fin_old, ci_new, fe
         WHERE ci_participante = %s
           AND fecha_inicio = %s
           AND fecha_fin = %s
+          AND eliminada = 0
     """
     return execute(sql, (ci_new, fecha_inicio_new, fecha_fin_new, ci_old, fecha_inicio_old, fecha_fin_old))
 
 # Eliminar una sanción
 def query_eliminar_sancion(ci_participante, fecha_inicio, fecha_fin):
     sql = """
-        DELETE FROM sancion_participante
+        UPDATE sancion_participante
+        SET eliminada = 1
         WHERE ci_participante = %s
           AND fecha_inicio = %s
           AND fecha_fin = %s
+          AND eliminada = 0
     """
     return execute(sql, (ci_participante, fecha_inicio, fecha_fin))
 
 # Verificar si participante existe
 def query_participante_existe(ci):
-    sql = "SELECT COUNT(*) as count FROM participante WHERE ci = %s"
+    sql = "SELECT COUNT(*) as count FROM participante WHERE ci = %s AND eliminada = 0"
     result = fetch_one(sql, (ci,))
     return result and result.get('count', 0) > 0
 
@@ -501,7 +637,8 @@ def query_participante_sancionado(ci):
         SELECT COUNT(*) as count
         FROM sancion_participante
         WHERE ci_participante = %s
-        AND CURDATE() BETWEEN fecha_inicio AND fecha_fin
+          AND eliminada = 0
+          AND CURDATE() BETWEEN fecha_inicio AND fecha_fin
     """
     result = fetch_one(sql, (ci,))
     return result and result.get('count', 0) > 0
@@ -530,6 +667,7 @@ def query_listar_participantes_dropdown():
     sql = """
         SELECT ci, nombre, apellido
         FROM participante
+        WHERE eliminada = 0
         ORDER BY apellido, nombre
     """
     return fetch_all(sql)
@@ -587,15 +725,16 @@ def query_participante_por_correo(correo):
                p.nombre,
                p.apellido,
                p.email,
-               CASE
-                   WHEN EXISTS (
-                       SELECT 1
-                       FROM sancion_participante sp
-                       WHERE sp.ci_participante = p.ci
-                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
-                   ) THEN 1
-                   ELSE 0
-               END AS sancionado,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1
+                        FROM sancion_participante sp
+                        WHERE sp.ci_participante = p.ci
+                          AND sp.eliminada = 0
+                          AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                    ) THEN 1
+                    ELSE 0
+                END AS sancionado,
                CASE
                    WHEN compat.es_docente = 1 THEN 'docente'
                    WHEN compat.es_posgrado = 1 THEN 'posgrado'
@@ -611,7 +750,7 @@ def query_participante_por_correo(correo):
             JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
             GROUP BY ppa.ci_participante
         ) AS compat ON compat.ci_participante = p.ci
-        WHERE p.email = %s
+        WHERE p.email = %s AND p.eliminada = 0
     """
     return fetch_one(sql, (correo,))
 
@@ -625,6 +764,7 @@ def query_reservas_por_turno(edificio, fecha, id_turno):
         WHERE edificio = %s
           AND fecha = %s
           AND id_turno = %s
+          AND estado NOT IN ('cancelada','eliminada')
     """
     return fetch_all(sql, (edificio, fecha, id_turno))
 
@@ -637,6 +777,7 @@ def query_obtener_reserva_por_slot(nombre_sala, edificio, fecha, id_turno):
           AND edificio = %s
           AND fecha = %s
           AND id_turno = %s
+          AND estado NOT IN ('cancelada','eliminada')
         LIMIT 1
     """
     return fetch_one(sql, (nombre_sala, edificio, fecha, id_turno))
@@ -653,7 +794,8 @@ def query_listar_participantes_detallado(busqueda=None):
                        SELECT 1
                        FROM sancion_participante sp
                        WHERE sp.ci_participante = p.ci
-                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                          AND sp.eliminada = 0
+                          AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
                    ) THEN 1
                    ELSE 0
                END AS sancionado,
@@ -672,15 +814,18 @@ def query_listar_participantes_detallado(busqueda=None):
             JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
             GROUP BY ppa.ci_participante
         ) AS compat ON compat.ci_participante = p.ci
+        WHERE p.eliminada = 0
     """
     params = ()
     if busqueda:
         pattern = f"%{busqueda.lower()}%"
         base_sql += """
-        WHERE LOWER(p.nombre) LIKE %s
-           OR LOWER(p.apellido) LIKE %s
-           OR LOWER(p.ci) LIKE %s
-           OR LOWER(p.email) LIKE %s
+          AND (
+               LOWER(p.nombre) LIKE %s
+            OR LOWER(p.apellido) LIKE %s
+            OR LOWER(p.ci) LIKE %s
+            OR LOWER(p.email) LIKE %s
+          )
         """
         params = (pattern, pattern, pattern, pattern)
     base_sql += """
@@ -703,7 +848,8 @@ def query_participantes_detalle_por_ci(ci_list):
                        SELECT 1
                        FROM sancion_participante sp
                        WHERE sp.ci_participante = p.ci
-                         AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
+                          AND sp.eliminada = 0
+                          AND CURDATE() BETWEEN sp.fecha_inicio AND sp.fecha_fin
                    ) THEN 1
                    ELSE 0
                END AS sancionado,
@@ -722,6 +868,8 @@ def query_participantes_detalle_por_ci(ci_list):
             JOIN programa_academico pa ON pa.nombre_programa = ppa.nombre_programa
             GROUP BY ppa.ci_participante
         ) AS compat ON compat.ci_participante = p.ci
-        WHERE p.ci IN ({placeholders})
+        WHERE p.eliminada = 0
+          AND p.ci IN ({placeholders})
     """
     return fetch_all(sql, tuple(ci_list))
+

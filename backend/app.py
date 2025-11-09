@@ -1,8 +1,10 @@
 # app.py
 from flask import Flask, jsonify, request, g    # Flask para rutas y JSON
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date, time
+from decimal import Decimal
 from math import ceil
 from uuid import uuid4
+from threading import Event, Thread
 import base64
 import hashlib
 import hmac
@@ -21,11 +23,11 @@ from ABM_Queries import (
     query_actualizar_sala, query_eliminar_sala, query_listar_edificios,
     query_edificio_existe,
     query_listar_reservas, query_obtener_reserva, query_crear_reserva_abm,
-    query_actualizar_reserva, query_eliminar_reserva, query_listar_turnos,
-    query_sala_existe, query_turno_existe, query_listar_participantes_reserva,
+    query_actualizar_reserva, query_actualizar_estado_reserva, query_eliminar_reserva, query_listar_turnos,
+    query_obtener_turno, query_sala_existe, query_turno_existe, query_listar_participantes_reserva,
     query_agregar_participante_reserva, query_eliminar_participante_reserva,
     query_actualizar_asistencia, query_listar_participantes_disponibles,
-    query_listar_salas_disponibles,
+    query_listar_salas_disponibles, query_listar_reservas_participante,
     query_listar_participantes_abm, query_obtener_participante, query_crear_participante,
     query_actualizar_participante, query_eliminar_participante, query_login_obtener,
     query_listar_sanciones_abm, query_obtener_sancion, query_crear_sancion,
@@ -35,12 +37,18 @@ from ABM_Queries import (
     query_listar_turnos_disponibles, query_listar_reservas_total,
     query_listar_sanciones_abm_total, query_participante_por_correo,
     query_reservas_por_turno, query_obtener_reserva_por_slot,
-    query_listar_participantes_detallado, query_participantes_detalle_por_ci
+    query_listar_participantes_detallado, query_participantes_detalle_por_ci,
+    query_reserva_incluye_participante, query_reserva_tiene_rol,
+    query_obtener_reserva_participante, query_finalizar_reservas_vencidas
 )
 
 # ↑ Importo las funciones que hablan con la BD
 
 app = Flask(__name__)                         # Creo la app web
+
+FINALIZAR_RESERVAS_STOP_EVENT = Event()
+FINALIZAR_RESERVAS_THREAD: Thread | None = None
+FINALIZAR_RESERVAS_STARTED = False
 
 
 def _load_token_ttl() -> timedelta:
@@ -74,6 +82,21 @@ def _load_token_ttl() -> timedelta:
 
 
 TOKEN_TTL = _load_token_ttl()
+
+
+def _setup_background_jobs():
+    global FINALIZAR_RESERVAS_STARTED
+    if FINALIZAR_RESERVAS_STARTED:
+        return
+    finalize_expired_reservations()
+    _ensure_finalizer_thread()
+    FINALIZAR_RESERVAS_STARTED = True
+
+
+@app.before_request
+def _ensure_background_jobs():
+    _setup_background_jobs()
+
 TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-secret-key").encode("utf-8")
 _PUBLIC_PATHS = {"/auth/login", "/auth/logout"}
 ROLE_ADMIN = "admin"
@@ -157,9 +180,103 @@ def _normalize_participant_record(record: dict[str, object] | None) -> dict[str,
     if not record:
         return None
     normalized = dict(record)
-    normalized["sancionado"] = bool(record.get("sancionado"))
+    normalized["sancionado"] = _coerce_bool(record.get("sancionado"))
     normalized["tipo_sala_admite"] = _normalize_sala_tipo(record.get("tipo_sala_admite"))
+    if "asistencia" in normalized:
+        normalized["asistencia"] = _coerce_bool(normalized.get("asistencia"))
+    if "rol" in normalized:
+        normalized["rol"] = _normalize_reservation_role(normalized.get("rol"))
+    normalized.pop("es_docente", None)
+    normalized.pop("es_posgrado", None)
     return normalized
+
+
+def _normalize_reservation_role(role: str | None) -> str:
+    if not role:
+        return "participante"
+    normalized = str(role).strip().lower()
+    return normalized if normalized in {"anfitrion", "participante"} else "participante"
+
+
+def _coerce_date(value) -> date | None:
+    if isinstance(value, date):
+        return value
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, str):
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(value, fmt).date()
+            except ValueError:
+                continue
+    return None
+
+
+def _coerce_time(value) -> time | None:
+    if isinstance(value, time):
+        return value
+    if isinstance(value, str):
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                return datetime.strptime(value, fmt).time()
+            except ValueError:
+                continue
+    return None
+
+
+def _reservation_window(fecha_value, hora_inicio_value, hora_fin_value):
+    fecha = _coerce_date(fecha_value)
+    inicio = _coerce_time(hora_inicio_value)
+    fin = _coerce_time(hora_fin_value) or inicio
+    if not fecha or not inicio:
+        return None, None
+    start_dt = datetime.combine(fecha, inicio)
+    end_dt = datetime.combine(fecha, fin) if fin else start_dt
+    if end_dt < start_dt:
+        end_dt = start_dt
+    return start_dt, end_dt
+
+
+def _reservation_has_started(fecha_value, hora_inicio_value) -> bool:
+    start_dt, _ = _reservation_window(fecha_value, hora_inicio_value, hora_inicio_value)
+    return bool(start_dt and datetime.now() >= start_dt)
+
+
+def _reservation_has_finished(fecha_value, hora_inicio_value, hora_fin_value) -> bool:
+    _, end_dt = _reservation_window(fecha_value, hora_inicio_value, hora_fin_value)
+    return bool(end_dt and datetime.now() >= end_dt)
+
+
+def _coerce_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    if isinstance(value, Decimal):
+        return value != 0
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"1", "true", "t", "yes", "y", "si", "sí"}:
+            return True
+        if lowered in {"0", "false", "f", "no", "n"}:
+            return False
+    return bool(value)
+
+
+def _reservation_participant_role(id_reserva: int, ci_participante: str | None) -> str | None:
+    if not ci_participante:
+        return None
+    entry = query_obtener_reserva_participante(id_reserva, ci_participante)
+    if not entry:
+        return None
+    return _normalize_reservation_role(entry.get("rol"))
+
+
+def _reservation_allows_changes(fecha_value, hora_inicio_value) -> bool:
+    start_dt, _ = _reservation_window(fecha_value, hora_inicio_value, hora_inicio_value)
+    return bool(start_dt and datetime.now() < start_dt)
 
 
 def _get_current_participant() -> dict[str, object] | None:
@@ -222,6 +339,37 @@ def _parse_token(token: str) -> tuple[str | None, str | None, datetime | None]:
         return email, _normalize_role(role), expires_at
     except Exception:
         return None, None, None
+
+
+def finalize_expired_reservations() -> int:
+    """
+    Marca como finalizadas las reservas activas cuyo turno ya finalizó.
+    """
+    try:
+        afectados = query_finalizar_reservas_vencidas()
+        if afectados:
+            app.logger.info("Reservas finalizadas automáticamente: %s", afectados)
+        return afectados or 0
+    except Exception as exc:
+        app.logger.error("Error al finalizar reservas vencidas: %s", exc)
+        return 0
+
+
+def _finalize_reservations_worker():
+    while not FINALIZAR_RESERVAS_STOP_EVENT.wait(60):
+        with app.app_context():
+            finalize_expired_reservations()
+
+
+def _ensure_finalizer_thread():
+    global FINALIZAR_RESERVAS_THREAD
+    if FINALIZAR_RESERVAS_THREAD is None or not FINALIZAR_RESERVAS_THREAD.is_alive():
+        FINALIZAR_RESERVAS_THREAD = Thread(
+            target=_finalize_reservations_worker,
+            name="FinalizarReservasWorker",
+            daemon=True,
+        )
+        FINALIZAR_RESERVAS_THREAD.start()
 
 
 def _normalize_path(path: str) -> str:
@@ -602,6 +750,23 @@ def home_crear_reserva():
             "meta": None
         }, 400
 
+    turno = query_obtener_turno(id_turno_int)
+    if not turno:
+        return {
+            "ok": False,
+            "error": "El turno indicado no existe.",
+            "data": None,
+            "meta": None
+        }, 400
+
+    if _reservation_has_finished(fecha, turno.get("hora_inicio"), turno.get("hora_fin")):
+        return {
+            "ok": False,
+            "error": "No se pueden generar reservas para turnos que ya finalizaron.",
+            "data": None,
+            "meta": None
+        }, 400
+
     puede_reservar, motivo = _participant_can_use_sala(participant, sala.get("tipo_sala"))
     if not puede_reservar:
         return _forbidden("No cumple los requisitos para reservar esta sala.")
@@ -691,9 +856,11 @@ def home_crear_reserva():
         }, 500
 
     id_reserva = int(reserva_row["id_reserva"])
+    host_ci = user_ci if user_ci else (participantes_ordenados[0] if participantes_ordenados else None)
     try:
         for ci in participantes_ordenados:
-            query_agregar_participante_reserva(id_reserva, ci)
+            rol = "anfitrion" if host_ci and ci == host_ci else "participante"
+            query_agregar_participante_reserva(id_reserva, ci, rol)
     except Exception as exc:
         query_eliminar_reserva(id_reserva)
         return {
@@ -712,6 +879,454 @@ def home_crear_reserva():
         "error": None,
         "meta": None
     }, 201
+
+
+@app.get("/home/mis-reservas")
+def home_mis_reservas():
+    participant = _get_current_participant()
+    user_ci = participant.get("ci") if participant else None
+    if not participant or not user_ci:
+        return {
+            "ok": False,
+            "error": "No se encontr\u00f3 el participante asociado al usuario.",
+            "data": {"reservas": []},
+            "meta": None
+        }, 404
+
+    limit_param = request.args.get("limit", default=100, type=int)
+    offset_param = request.args.get("offset", default=0, type=int)
+    limit = max(1, min(limit_param if limit_param else 100, 200))
+    offset = max(0, offset_param if offset_param else 0)
+
+    data = query_listar_reservas_participante(user_ci, limit=limit, offset=offset)
+    reservas = []
+    for fila in data:
+        if (fila.get("estado") or "").strip().lower() == "eliminada":
+            continue
+        fecha_val = fila.get("fecha")
+        fecha_iso = fila.get("fecha_iso")
+        if not fecha_iso and isinstance(fecha_val, date):
+            fecha_iso = fecha_val.isoformat()
+        capacidad_raw = fila.get("capacidad")
+        capacidad = int(capacidad_raw) if capacidad_raw is not None else None
+        participantes = int(fila.get("participantes") or 0)
+        es_pasada = _reservation_has_finished(fecha_val, fila.get("hora_inicio"), fila.get("hora_fin"))
+        puede_modificar = _reservation_allows_changes(fila.get("fecha"), fila.get("hora_inicio"))
+        reservas.append({
+            "id_reserva": fila.get("id_reserva"),
+            "nombre_sala": fila.get("nombre_sala"),
+            "edificio": fila.get("edificio"),
+            "fecha": fecha_iso,
+            "fecha_legible": fila.get("fecha_legible"),
+            "hora_inicio": fila.get("hora_inicio"),
+            "hora_fin": fila.get("hora_fin"),
+            "estado": fila.get("estado"),
+            "capacidad": capacidad,
+            "tipo_sala": fila.get("tipo_sala"),
+            "participantes": participantes,
+            "es_pasada": es_pasada,
+            "puede_modificar": puede_modificar,
+            "rol_usuario": _normalize_reservation_role(fila.get("rol_usuario"))
+        })
+
+    return {
+        "ok": True,
+        "data": {"reservas": reservas},
+        "error": None,
+        "meta": {"count": len(reservas), "limit": limit, "offset": offset}
+    }, 200
+
+
+@app.get("/home/reservas/<int:id_reserva>/participantes-disponibles")
+def home_reserva_participantes_disponibles(id_reserva: int):
+    participant = _get_current_participant()
+    user_ci = participant.get("ci") if participant else None
+    if not participant or not user_ci:
+        return {
+            "ok": False,
+            "error": "No se encontr\u00f3 el participante asociado al usuario.",
+            "data": [],
+            "meta": None
+        }, 404
+    if not query_reserva_incluye_participante(id_reserva, user_ci):
+        return _forbidden("No forma parte de esta reserva.")
+    if _reservation_participant_role(id_reserva, user_ci) != "anfitrion":
+        return _forbidden("Solo el anfitri\u00f3n puede gestionar la reserva.")
+
+    busqueda_raw = request.args.get("q")
+    busqueda = busqueda_raw.strip() if busqueda_raw and busqueda_raw.strip() else None
+    data = query_listar_participantes_disponibles(id_reserva, busqueda)
+    normalizados = []
+    for fila in data:
+        entry = _normalize_participant_record(fila) or {}
+        normalizados.append(entry)
+    return {
+        "ok": True,
+        "data": normalizados,
+        "error": None,
+        "meta": {"count": len(normalizados)}
+    }, 200
+
+
+@app.post("/home/reservas/<int:id_reserva>/participantes")
+def home_agregar_participantes_reserva(id_reserva: int):
+    participant = _get_current_participant()
+    user_ci = participant.get("ci") if participant else None
+    if not participant or not user_ci:
+        return {
+            "ok": False,
+            "error": "No se encontr\u00f3 el participante asociado al usuario.",
+            "data": None,
+            "meta": None
+        }, 404
+    if not query_reserva_incluye_participante(id_reserva, user_ci):
+        return _forbidden("No forma parte de esta reserva.")
+    if _reservation_participant_role(id_reserva, user_ci) != "anfitrion":
+        return _forbidden("Solo el anfitri\u00f3n puede gestionar la reserva.")
+
+    reserva = query_obtener_reserva(id_reserva)
+    if not reserva:
+        return {
+            "ok": False,
+            "error": "La reserva indicada no existe.",
+            "data": None,
+            "meta": None
+        }, 404
+    if _reservation_has_started(reserva.get("fecha"), reserva.get("hora_inicio")):
+        return _forbidden("No se pueden modificar reservas que ya comenzaron.")
+
+    body = request.get_json(force=True) or {}
+    candidatos_payload = body.get("participantes")
+    if not isinstance(candidatos_payload, list) or not candidatos_payload:
+        return {
+            "ok": False,
+            "error": "Debe indicar al menos un participante.",
+            "data": None,
+            "meta": None
+        }, 400
+
+    candidatos = []
+    for raw_ci in candidatos_payload:
+        if raw_ci is None:
+            continue
+        ci = str(raw_ci).strip()
+        if ci:
+            candidatos.append(ci)
+    if not candidatos:
+        return {
+            "ok": False,
+            "error": "No se proporcionaron participantes v\u00e1lidos.",
+            "data": None,
+            "meta": None
+        }, 400
+
+    existentes_rows = query_obtener_participantes_reserva(id_reserva)
+    existentes = {row.get("ci_participante") for row in existentes_rows if row.get("ci_participante")}
+    nuevos = []
+    for ci in candidatos:
+        if ci not in existentes and ci not in nuevos:
+            nuevos.append(ci)
+    if not nuevos:
+        return {
+            "ok": False,
+            "error": "Todos los participantes indicados ya estaban registrados en la reserva.",
+            "data": None,
+            "meta": None
+        }, 400
+
+    sala = query_obtener_sala(reserva.get("nombre_sala"), reserva.get("edificio"))
+    if not sala:
+        return {
+            "ok": False,
+            "error": "No se pudo obtener la sala asociada a la reserva.",
+            "data": None,
+            "meta": None
+        }, 404
+
+    capacidad_raw = sala.get("capacidad")
+    capacidad = int(capacidad_raw) if capacidad_raw is not None else None
+    if capacidad is not None and len(existentes) + len(nuevos) > capacidad:
+        return {
+            "ok": False,
+            "error": "La selecci\u00f3n supera la capacidad de la sala.",
+            "data": None,
+            "meta": None
+        }, 400
+
+    participantes_detalle = query_participantes_detalle_por_ci(nuevos)
+    detalle_map = {fila["ci"]: _normalize_participant_record(fila) for fila in participantes_detalle}
+    if len(detalle_map) != len(nuevos):
+        return {
+            "ok": False,
+            "error": "Alguno de los participantes seleccionados no existe.",
+            "data": None,
+            "meta": None
+        }, 400
+
+    for ci in nuevos:
+        detalle = detalle_map.get(ci)
+        if not detalle:
+            return {
+                "ok": False,
+                "error": f"No se encontr\u00f3 la informaci\u00f3n del participante {ci}.",
+                "data": None,
+                "meta": None
+            }, 400
+        if detalle.get("sancionado"):
+            return {
+                "ok": False,
+                "error": f"El participante {ci} est\u00e1 suspendido.",
+                "data": None,
+                "meta": None
+            }, 400
+        puede_usar, restriccion = _participant_can_use_sala(detalle, sala.get("tipo_sala"))
+        if not puede_usar:
+            return {
+                "ok": False,
+                "error": f"El participante {ci} no cumple los requisitos de la sala.",
+                "data": None,
+                "meta": None
+            }, 400
+
+    agregados: list[str] = []
+    try:
+        for ci in nuevos:
+            query_agregar_participante_reserva(id_reserva, ci, "participante")
+            agregados.append(ci)
+    except Exception as exc:
+        for ci in agregados:
+            try:
+                query_eliminar_participante_reserva(id_reserva, ci)
+            except Exception:
+                pass
+        return {
+            "ok": False,
+            "error": str(exc),
+            "data": None,
+            "meta": None
+        }, 409
+
+    total_participantes = len(existentes) + len(agregados)
+    return {
+        "ok": True,
+        "data": {
+            "id_reserva": id_reserva,
+            "agregados": agregados,
+            "total_participantes": total_participantes
+        },
+        "error": None,
+        "meta": None
+    }, 201
+
+
+@app.delete("/home/reservas/<int:id_reserva>/participantes/<ci_participante>")
+def home_eliminar_participante_reserva(id_reserva: int, ci_participante: str):
+    participant = _get_current_participant()
+    user_ci = participant.get("ci") if participant else None
+    if not participant or not user_ci:
+        return {
+            "ok": False,
+            "error": "No se encontr\u00f3 el participante asociado al usuario.",
+            "data": None,
+            "meta": None
+        }, 404
+    if not query_reserva_incluye_participante(id_reserva, user_ci):
+        return _forbidden("No forma parte de esta reserva.")
+    if _reservation_participant_role(id_reserva, user_ci) != "anfitrion":
+        return _forbidden("Solo el anfitri\u00f3n puede gestionar la reserva.")
+
+    objetivo_ci = str(ci_participante or "").strip()
+    if not objetivo_ci:
+        return {
+            "ok": False,
+            "error": "Debe indicar un participante v\u00e1lido.",
+            "data": None,
+            "meta": None
+        }, 400
+    if objetivo_ci == user_ci:
+        return {
+            "ok": False,
+            "error": "El anfitri\u00f3n no puede quitarse a s\u00ed mismo. Debe cancelar la reserva.",
+            "data": None,
+            "meta": None
+        }, 400
+
+    objetivo_rol = _reservation_participant_role(id_reserva, objetivo_ci)
+    if not objetivo_rol:
+        return {
+            "ok": False,
+            "error": "El participante indicado no forma parte de la reserva.",
+            "data": None,
+            "meta": None
+        }, 404
+    if objetivo_rol == "anfitrion":
+        return _forbidden("No se puede quitar al anfitri\u00f3n de la reserva.")
+
+    reserva = query_obtener_reserva(id_reserva)
+    if not reserva:
+        return {
+            "ok": False,
+            "error": "La reserva indicada no existe.",
+            "data": None,
+            "meta": None
+        }, 404
+    if _reservation_has_started(reserva.get("fecha"), reserva.get("hora_inicio")):
+        return _forbidden("No se pueden modificar reservas que ya comenzaron.")
+
+    try:
+        filas = query_eliminar_participante_reserva(id_reserva, objetivo_ci)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "data": None,
+            "meta": None
+        }, 409
+
+    if filas == 0:
+        return {
+            "ok": False,
+            "error": "No se pudo quitar al participante indicado.",
+            "data": None,
+            "meta": None
+        }, 404
+
+    return {
+        "ok": True,
+        "data": {
+            "id_reserva": id_reserva,
+            "participante_eliminado": objetivo_ci
+        },
+        "error": None,
+        "meta": None
+    }, 200
+
+
+@app.delete("/home/reservas/<int:id_reserva>/baja")
+def home_baja_reserva(id_reserva: int):
+    participant = _get_current_participant()
+    user_ci = participant.get("ci") if participant else None
+    if not participant or not user_ci:
+        return {
+            "ok": False,
+            "error": "No se encontr\u00f3 el participante asociado al usuario.",
+            "data": None,
+            "meta": None
+        }, 404
+    if not query_reserva_incluye_participante(id_reserva, user_ci):
+        return _forbidden("No forma parte de esta reserva.")
+    if _reservation_participant_role(id_reserva, user_ci) == "anfitrion":
+        return _forbidden("El anfitri\u00f3n debe cancelar la reserva en lugar de darse de baja.")
+
+    reserva = query_obtener_reserva(id_reserva)
+    if not reserva:
+        return {
+            "ok": False,
+            "error": "La reserva indicada no existe.",
+            "data": None,
+            "meta": None
+        }, 404
+    if _reservation_has_started(reserva.get("fecha"), reserva.get("hora_inicio")):
+        return _forbidden("No se puede cancelar una reserva que ya comenz\u00f3.")
+
+    try:
+        filas = query_eliminar_participante_reserva(id_reserva, user_ci)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "data": None,
+            "meta": None
+        }, 409
+
+    if filas == 0:
+        return {
+            "ok": False,
+            "error": "No se encontr\u00f3 tu participaci\u00f3n en la reserva.",
+            "data": None,
+            "meta": None
+        }, 404
+
+    restantes = query_obtener_participantes_reserva(id_reserva)
+    reserva_cancelada = False
+    if not restantes:
+        try:
+            query_actualizar_estado_reserva(id_reserva, "cancelada")
+            reserva_cancelada = True
+        except Exception:
+            reserva_cancelada = False
+
+    return {
+        "ok": True,
+        "data": {
+            "id_reserva": id_reserva,
+            "participante_eliminado": user_ci,
+            "reserva_cancelada": reserva_cancelada
+        },
+        "error": None,
+        "meta": None
+    }, 200
+
+
+@app.post("/home/reservas/<int:id_reserva>/cancelar")
+def home_cancelar_reserva(id_reserva: int):
+    participant = _get_current_participant()
+    user_ci = participant.get("ci") if participant else None
+    if not participant or not user_ci:
+        return {
+            "ok": False,
+            "error": "No se encontr\u00f3 el participante asociado al usuario.",
+            "data": None,
+            "meta": None
+        }, 404
+    if not query_reserva_incluye_participante(id_reserva, user_ci):
+        return _forbidden("No forma parte de esta reserva.")
+    if _reservation_participant_role(id_reserva, user_ci) != "anfitrion":
+        return _forbidden("Solo el anfitri\u00f3n puede cancelar la reserva.")
+
+    reserva = query_obtener_reserva(id_reserva)
+    if not reserva:
+        return {
+            "ok": False,
+            "error": "La reserva indicada no existe.",
+            "data": None,
+            "meta": None
+        }, 404
+    if _reservation_has_started(reserva.get("fecha"), reserva.get("hora_inicio")):
+        return _forbidden("No se puede cancelar una reserva que ya comenz\u00f3.")
+
+    estado_actual = (reserva.get("estado") or "").strip().lower()
+    if estado_actual == "eliminada":
+        return {
+            "ok": False,
+            "error": "La reserva ya fue eliminada.",
+            "data": None,
+            "meta": None
+        }, 409
+    if estado_actual == "cancelada":
+        return {
+            "ok": True,
+            "data": {"id_reserva": id_reserva, "estado": "cancelada"},
+            "error": None,
+            "meta": None
+        }, 200
+
+    try:
+        query_actualizar_estado_reserva(id_reserva, "cancelada")
+    except Exception as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "data": None,
+            "meta": None
+        }, 409
+
+    return {
+        "ok": True,
+        "data": {"id_reserva": id_reserva, "estado": "cancelada"},
+        "error": None,
+        "meta": None
+    }, 200
 
 # 1 Salas más resevadas
 @app.get("/Salas/top")               # Ruta GET /salas/top-reservas
@@ -2106,25 +2721,42 @@ def put_actualizar_reserva():
             "meta": None
         }, 409
 
-# Eliminar reserva
+# Eliminar reserva (cambia estado a eliminada)
 @app.delete("/Reservas/ABM/<int:id_reserva>")
 def delete_eliminar_reserva(id_reserva):
     try:
-        filas = query_eliminar_reserva(id_reserva)
-        if filas > 0:
-            return {
-                "ok": True,
-                "data": {"filas_afectadas": filas},
-                "error": None,
-                "meta": None
-            }, 200
-        else:
+        reserva = query_obtener_reserva(id_reserva)
+        if not reserva:
             return {
                 "ok": False,
                 "error": "Reserva no encontrada",
                 "data": None,
                 "meta": None
             }, 404
+
+        if (reserva.get("estado") or "").strip().lower() == "eliminada":
+            return {
+                "ok": True,
+                "data": {"filas_afectadas": 0, "estado": "eliminada"},
+                "error": None,
+                "meta": None
+            }, 200
+
+        filas = query_actualizar_estado_reserva(id_reserva, "eliminada")
+        if filas > 0:
+            return {
+                "ok": True,
+                "data": {"filas_afectadas": filas, "estado": "eliminada"},
+                "error": None,
+                "meta": None
+            }, 200
+
+        return {
+            "ok": False,
+            "error": "No se pudo eliminar la reserva",
+            "data": None,
+            "meta": None
+        }, 409
     except Exception as e:
         return {
             "ok": False,
@@ -2191,9 +2823,27 @@ def post_agregar_participante(id_reserva):
             "meta": None
         }, 400
 
+    ci_participante = str(body.get("ci_participante", "")).strip()
+    if not ci_participante:
+        return {
+            "ok": False,
+            "error": "El ci_participante no puede estar vacio.",
+            "data": None,
+            "meta": None
+        }, 400
+    rol_value = body.get("rol") or "participante"
+    rol = str(rol_value).strip().lower()
+    if rol not in ("anfitrion", "participante"):
+        return {
+            "ok": False,
+            "error": "El rol solo puede ser 'anfitrion' o 'participante'.",
+            "data": None,
+            "meta": None
+        }, 400
+
     try:
         # Validar que el participante no esté sancionado
-        if query_participante_sancionado(body["ci_participante"]):
+        if query_participante_sancionado(ci_participante):
             return {
                 "ok": False,
                 "error": "El participante está sancionado y no puede ser agregado a la reserva",
@@ -2201,10 +2851,18 @@ def post_agregar_participante(id_reserva):
                 "meta": None
             }, 400
 
-        filas = query_agregar_participante_reserva(id_reserva, body["ci_participante"])
+        if rol == "anfitrion" and query_reserva_tiene_rol(id_reserva, "anfitrion"):
+            return {
+                "ok": False,
+                "error": "La reserva ya cuenta con un anfitrion.",
+                "data": None,
+                "meta": None
+            }, 409
+
+        filas = query_agregar_participante_reserva(id_reserva, ci_participante, rol)
         return {
             "ok": True,
-            "data": {"filas_afectadas": filas},
+            "data": {"filas_afectadas": filas, "rol": rol},
             "error": None,
             "meta": None
         }, 201

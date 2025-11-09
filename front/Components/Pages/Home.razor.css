@@ -32,17 +32,16 @@
 }
 
 .sala-grid {
-    display: flex;
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
     gap: 1.5rem;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: visible;
-    padding: 0.75rem 0 0.75rem 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0.75rem 0;
 }
 
 .sala-card {
-    flex: 0 0 220px;
+    width: 100%;
     border: 1px solid transparent;
     border-radius: 1rem;
     padding: 1.25rem 1rem;
@@ -155,4 +154,159 @@
 
 .texto-muted {
     opacity: 0.6;
+}
+
+.reserva-action-btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.75rem;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.reserva-action-btn .bi {
+    font-size: 1.2rem;
+    line-height: 1;
+}
+
+.reserva-action-btn svg {
+    width: 20px;
+    height: 20px;
+}
+
+.reserva-action-btn:hover {
+    transform: translateY(-2px);
+}
+
+.gestion-modal-body {
+    display: flex;
+    flex-direction: column;
+<<<<<<< ours
+    height: 72vh;
+    margin-bottom: 0.5rem;
+=======
+    height: 65vh;
+>>>>>>> theirs
+}
+
+.gestion-modal-body > .mb-4 {
+    flex-shrink: 0;
+}
+
+.gestion-participantes-wrapper {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.gestion-participantes-list {
+    max-height: 260px;
+    min-height: 140px;
+    overflow-y: auto;
+}
+
+.gestion-header {
+    gap: 0.5rem;
+}
+
+.gestion-header-info {
+    flex: 1;
+}
+
+.capacidad-row {
+    background-color: #f8f9fa;
+    padding: 0.35rem 0.75rem;
+    border-radius: 0.5rem;
+}
+
+.gestion-multi-wrapper {
+    position: relative;
+}
+
+.gestion-multi-select {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.4rem;
+    padding: 0.25rem;
+    min-height: 36px;
+    background-color: #fff;
+}
+
+.gestion-multi-select:focus-within {
+    border-color: var(--bs-primary);
+    box-shadow: 0 0 0 0.1rem rgba(13, 110, 253, 0.15);
+}
+
+.gestion-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.15rem 0.4rem;
+    background-color: var(--bs-primary-bg-subtle);
+    color: var(--bs-primary-text);
+    border-radius: 999px;
+    font-size: 0.8rem;
+}
+
+.gestion-tag-remove {
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    line-height: 1;
+    padding: 0;
+}
+
+.gestion-input {
+    flex: 1;
+    border: none;
+    min-width: 120px;
+    outline: none;
+    padding: 0.25rem 0.4rem;
+    font-size: 0.9rem;
+}
+
+.gestion-dropdown {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.4rem;
+    background-color: #fff;
+    max-height: 220px;
+    overflow-y: auto;
+    font-size: 0.9rem;
+    display: none;
+    margin-top: 0.35rem;
+}
+
+.gestion-dropdown-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid var(--bs-border-color);
+    transition: background-color 0.1s ease;
+}
+
+.gestion-dropdown-item:last-child {
+    border-bottom: none;
+}
+
+.gestion-dropdown-item:hover:not(.disabled) {
+    background-color: var(--bs-primary-bg-subtle);
+}
+
+.gestion-dropdown-item.disabled {
+    color: var(--bs-secondary-color);
+    cursor: not-allowed;
+}
+
+.gestion-multi-wrapper:focus-within .gestion-dropdown {
+    display: block;
 }

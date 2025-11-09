@@ -29,3 +29,27 @@ bitacora rapida
 
 
 
+• login (correo, contraseña, rango [user, bi, admin]) 
+
+• participante (ci, nombre, apellido, email, eliminada) 
+
+• programa_académico (nombre_programa, id_facultad, tipo [grado, posgrado]) 
+
+• participante_programa_académico (id_alumno_programa, ci_participante, 
+nombre_programa, rol [alumno, docente]) 
+
+• facultad (id_facultad, nombre) 
+
+• sala (nombre_sala, edificio, capacidad, tipo_sala [libre, posgrado, docente], eliminada) 
+
+• edificio (nombre_edificio, dirección, departamento) 
+
+• turno (id_turno, hora_inicio, hora_fin) 
+
+• reserva (id_reserva, nombre_sala, edificio, fecha, id_turno, estado [activa, 
+cancelada, sin asistencia, finalizada, eliminada]) 
+
+• reserva_participante (ci_participante, id_reserva, rol [anfitrion, participante],fecha_solicitud_reserva, 
+asistencia [true, false]) 
+
+• sancion_participante (ci_participante, fecha_inicio, fecha_fin, eliminada) 
