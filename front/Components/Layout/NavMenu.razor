@@ -3,6 +3,9 @@
 @inject AuthState Auth
 @using FRONT_BD.Services
 
+@* Sidebar dinámico: cada grupo (Reservas, Salas, etc.) sólo aparece si el rol
+   actual puede acceder a al menos una de sus rutas. También maneja el estado
+   expandido/colapsado para mejorar la navegación. *@
 <div class="top-row px-4">
     <a class="navbar-brand" href="">Reservas Salas UCU</a>
     <input type="checkbox" class="navbar-toggler" />

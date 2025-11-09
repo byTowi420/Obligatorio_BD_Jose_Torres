@@ -2,6 +2,10 @@ using System;
 
 namespace FRONT_BD.Services;
 
+/// <summary>
+/// Matriz centralizada de permisos de navegación. Se usa tanto para dibujar el
+/// menú como para evitar accesos manuales a rutas restringidas.
+/// </summary>
 internal static class RolePermissions
 {
     private static readonly string[] ReportRoutePrefixes =

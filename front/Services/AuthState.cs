@@ -6,12 +6,17 @@ using Microsoft.JSInterop;
 
 namespace FRONT_BD.Services;
 
+/// <summary>
+/// Servicio singleton que sincroniza el estado de autenticación entre:
+///  - backend (cookies AUTH_TOKEN / AUTH_SESSION)
+///  - almacenamiento local del browser (localStorage)
+///  - componentes Blazor (evento AuthenticationStateChanged)
+/// También expone helpers para login/logout y revalida la sesión con /auth/me.
+/// </summary>
 public sealed class AuthState
 {
     private readonly IHttpClientFactory _httpFactory;
     private readonly IJSRuntime _js;
-    private readonly CookieContainer _cookies;
-    private readonly Uri _backendBaseUri;
     private bool _initialized;
     private bool _sessionLoaded;
     private bool _isAuthenticated;
@@ -23,12 +28,10 @@ public sealed class AuthState
     private const string EmailStorageKey = "reservas.auth.email";
     private const string RoleStorageKey = "reservas.auth.role";
 
-    public AuthState(IHttpClientFactory httpFactory, IJSRuntime js, CookieContainer cookies, Uri backendBaseUri)
+    public AuthState(IHttpClientFactory httpFactory, IJSRuntime js)
     {
         _httpFactory = httpFactory;
         _js = js;
-        _cookies = cookies;
-        _backendBaseUri = backendBaseUri;
     }
 
     public bool IsAuthenticated => _isAuthenticated;
@@ -39,6 +42,7 @@ public sealed class AuthState
 
     public event Action? AuthenticationStateChanged;
 
+    /// <summary>Se llama una vez por layout/página antes de usar AuthState.</summary>
     public async Task InitializeAsync()
     {
         if (_initialized)
@@ -48,6 +52,10 @@ public sealed class AuthState
         await RefreshFromStorageAsync();
     }
 
+    /// <summary>
+    /// Revalida el token guardado contra /auth/me. Si el backend devuelve 401 se
+    /// dispara un logout silencioso para forzar la redirección a /login.
+    /// </summary>
     public async Task RefreshAsync()
     {
         if (string.IsNullOrWhiteSpace(_token))
@@ -98,6 +106,7 @@ public sealed class AuthState
         _sessionLoaded = true;
     }
 
+    /// <summary>Intenta hacer login y persiste token/rol si la llamada fue exitosa.</summary>
     public async Task<(bool Success, string? Error)> LoginAsync(string email, string password)
     {
         var client = _httpFactory.CreateClient("backend");
@@ -129,6 +138,7 @@ public sealed class AuthState
         }
     }
 
+    /// <summary>Elimina sesión en backend + storage local.</summary>
     public async Task LogoutAsync()
     {
         try
@@ -206,40 +216,6 @@ public sealed class AuthState
             AuthenticationStateChanged?.Invoke();
         }
 
-        if (!string.Equals(previousToken, _token, StringComparison.Ordinal))
-        {
-            UpdateAuthCookie(_token);
-        }
-    }
-
-    private void UpdateAuthCookie(string? value)
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                var expired = new Cookie("AUTH_TOKEN", string.Empty)
-                {
-                    Path = "/",
-                    Expires = DateTime.UtcNow.AddDays(-1)
-                };
-                _cookies.Add(_backendBaseUri, expired);
-            }
-            else
-            {
-                var cookie = new Cookie("AUTH_TOKEN", value)
-                {
-                    Path = "/",
-                    HttpOnly = true,
-                    Expires = DateTime.UtcNow.AddYears(10)
-                };
-                _cookies.Add(_backendBaseUri, cookie);
-            }
-        }
-        catch (CookieException)
-        {
-            // Si no se pudo actualizar la cookie, lo ignoramos; las peticiones seguirán usando el header Bearer.
-        }
     }
 
     private async Task RefreshFromStorageAsync()

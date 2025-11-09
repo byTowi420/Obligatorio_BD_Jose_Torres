@@ -5,6 +5,9 @@
 @using FRONT_BD.Services
 @using Microsoft.AspNetCore.Components.Routing
 
+@* Layout principal: espera a que AuthState recupere la sesión, valida cada
+   navegación con RolePermissions y muestra NavMenu + botón de logout. *@
+
 @if (!isReady)
 {
     <div class="p-4">Cargando...</div>

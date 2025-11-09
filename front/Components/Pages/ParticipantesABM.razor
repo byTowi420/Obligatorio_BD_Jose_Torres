@@ -17,6 +17,13 @@
         <button type="submit" class="btn btn-primary" disabled="@(loading)">Buscar</button>
         <button type="button" class="btn btn-secondary ms-2" @onclick="Limpiar" disabled="@(loading)">Limpiar</button>
     </div>
+    <div class="col-auto align-self-center mt-4">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="chkParticipantesEliminados"
+                   @bind="mostrarEliminados" @bind:after="OnMostrarEliminadosChanged" />
+            <label class="form-check-label" for="chkParticipantesEliminados">Ver Eliminados</label>
+        </div>
+    </div>
     <div class="col-auto align-self-end ms-auto">
         <button type="button" class="btn btn-success" @onclick="MostrarFormularioAlta" disabled="@(loading)">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-plus-circle" viewBox="0 0 16 16">
@@ -58,17 +65,29 @@ else
                         <td>@participante.apellido</td>
                         <td>@participante.email</td>
                         <td>
-                            <button class="btn btn-sm btn-primary me-1" @onclick="() => MostrarFormularioEditar(participante)" title="Editar">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-pencil" viewBox="0 0 16 16">
-                                    <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/>
-                                </svg>
-                            </button>
-                            <button class="btn btn-sm btn-danger" @onclick="() => ConfirmarEliminar(participante)" title="Eliminar">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash" viewBox="0 0 16 16">
-                                    <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/>
-                                    <path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/>
-                                </svg>
-                            </button>
+                            @if (mostrarEliminados)
+                            {
+                                <button class="btn btn-sm btn-success" @onclick="() => ConfirmarReactivar(participante)" title="Reactivar">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-arrow-counterclockwise" viewBox="0 0 16 16">
+                                        <path fill-rule="evenodd" d="M8 3a5 5 0 1 0 3.546 8.536.5.5 0 0 1 .707.708A6 6 0 1 1 8 2z"/>
+                                        <path d="M8 1.5v3a.5.5 0 0 0 .5.5h3"/>
+                                    </svg>
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-primary me-1" @onclick="() => MostrarFormularioEditar(participante)" title="Editar">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-pencil" viewBox="0 0 16 16">
+                                        <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/>
+                                    </svg>
+                                </button>
+                                <button class="btn btn-sm btn-danger" @onclick="() => ConfirmarEliminar(participante)" title="Eliminar">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash" viewBox="0 0 16 16">
+                                        <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/>
+                                        <path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/>
+                                    </svg>
+                                </button>
+                            }
                         </td>
                     </tr>
                 }
@@ -148,6 +167,34 @@ else
     </div>
 }
 
+<!-- Modal confirmación reactivar -->
+@if (mostrarModalReactivar)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirmar Reactivación</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarConfirmacionReactivar"></button>
+                </div>
+                <div class="modal-body">
+                    <p>¿Desea reactivar al participante <strong>@participanteAReactivar?.nombre @participanteAReactivar?.apellido</strong> (CI: @participanteAReactivar?.ci)?</p>
+                    @if (!string.IsNullOrEmpty(errorModal))
+                    {
+                        <div class="alert alert-danger">@errorModal</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CerrarConfirmacionReactivar">Cancelar</button>
+                    <button type="button" class="btn btn-success" @onclick="ReactivarParticipanteConfirmado" disabled="@(reactivando)">
+                        @(reactivando ? "Reactivando..." : "Reactivar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     public record ParticipanteDTO(string ci, string nombre, string apellido, string email);
 
@@ -171,6 +218,8 @@ else
     bool loading = true;
     bool guardando = false;
     bool eliminando = false;
+    bool reactivando = false;
+    bool mostrarEliminados = false;
     string? error;
     string? errorModal;
 
@@ -187,8 +236,10 @@ else
     bool mostrarModal = false;
     bool esEdicion = false;
     bool mostrarConfirmacion = false;
+    bool mostrarModalReactivar = false;
     ParticipanteForm formParticipante = new();
     ParticipanteDTO? participanteAEliminar;
+    ParticipanteDTO? participanteAReactivar;
 
     List<ParticipanteDTO> ParticipantesOrdenados
     {
@@ -231,6 +282,12 @@ else
     {
         nombreFiltro = null;
         apellidoFiltro = null;
+        mostrarEliminados = false;
+        _ = CargarParticipantesAsync();
+    }
+
+    void OnMostrarEliminadosChanged()
+    {
         _ = CargarParticipantesAsync();
     }
 
@@ -245,7 +302,8 @@ else
             var qs = new Dictionary<string, string?>
             {
                 ["nombre"] = nombreFiltro,
-                ["apellido"] = apellidoFiltro
+                ["apellido"] = apellidoFiltro,
+                ["solo_eliminadas"] = mostrarEliminados ? "true" : "false"
             };
             var url = QueryHelpers.AddQueryString(baseUrl, qs!);
             var resp = await http.GetFromJsonAsync<ApiResp<List<ParticipanteDTO>>>(url);
@@ -420,6 +478,52 @@ else
         finally
         {
             eliminando = false;
+            StateHasChanged();
+        }
+    }
+
+    void ConfirmarReactivar(ParticipanteDTO participante)
+    {
+        participanteAReactivar = participante;
+        errorModal = null;
+        mostrarModalReactivar = true;
+    }
+
+    void CerrarConfirmacionReactivar()
+    {
+        mostrarModalReactivar = false;
+        participanteAReactivar = null;
+        errorModal = null;
+        reactivando = false;
+    }
+
+    async Task ReactivarParticipanteConfirmado()
+    {
+        if (participanteAReactivar is null) return;
+        reactivando = true;
+        errorModal = null;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var resp = await http.PostAsync($"/Participantes/ABM/{System.Uri.EscapeDataString(participanteAReactivar.ci)}/reactivar", null);
+            var result = await resp.Content.ReadFromJsonAsync<ApiResp<object>>();
+            if (result?.ok == true)
+            {
+                CerrarConfirmacionReactivar();
+                await CargarParticipantesAsync();
+            }
+            else
+            {
+                errorModal = result?.error ?? "No se pudo reactivar el participante.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+        finally
+        {
+            reactivando = false;
             StateHasChanged();
         }
     }

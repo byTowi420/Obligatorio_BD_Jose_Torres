@@ -157,6 +157,7 @@ CREATE TABLE reserva_participante(
                                      rol                   VARCHAR(12) NOT NULL,
                                      fecha_solicitud_reserva DATETIME  NOT NULL DEFAULT CURRENT_TIMESTAMP,
                                      asistencia            BOOLEAN     NOT NULL DEFAULT FALSE,
+                                     eliminada       BOOLEAN    NOT NULL DEFAULT FALSE,
                                      CHECK (rol IN ('anfitrion','participante')),
                                      PRIMARY KEY (ci_participante, id_reserva),
                                      CONSTRAINT fk_rp_participante
