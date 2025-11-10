@@ -120,9 +120,11 @@ else
                         }
                         else if (!sala.user_puede_reservar)
                         {
-                            <div class="sala-status badge bg-dark" title="No habilitada">
+                            var restriccion = GetSalaRestriccionTooltip(sala);
+                            <div class="sala-status badge bg-dark" title="@restriccion">
                                 <span class="status-icon status-icon-home" aria-hidden="true"></span>
                             </div>
+                            <div class="sala-details text-muted small">@restriccion</div>
                         }
                         else
                         {
@@ -1572,6 +1574,24 @@ else
         if (!sala.user_puede_reservar)
             return "sala-card estado-bloqueada";
         return "sala-card estado-disponible";
+    }
+
+    string GetSalaRestriccionTooltip(SalaEstado sala)
+    {
+        if (sala is null)
+            return "No habilitada";
+        var motivo = sala.motivo_restriccion;
+        if (string.IsNullOrWhiteSpace(motivo))
+            return "No habilitada";
+        return motivo switch
+        {
+            "turno_finalizado" => "Turno finalizado",
+            "requiere_docente" => "Solo docentes",
+            "requiere_posgrado" => "Solo posgrado o docentes",
+            "suspendido" => "Usuario suspendido",
+            "sin_participante" => "Participante no disponible",
+            _ => motivo.Replace("_", " ")
+        };
     }
 
     string? GetParticipanteRestriccion(ParticipanteDetalle participante)

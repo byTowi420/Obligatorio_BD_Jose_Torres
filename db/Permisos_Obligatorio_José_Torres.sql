@@ -27,6 +27,7 @@ GRANT SELECT ON obligatorio_sql_jose_torres.sancion_participante             TO 
 
 -- Permisos rol bi: hereda user + SELECT explícito (sin login)
 GRANT `user` TO `bi`;
+GRANT SELECT ON obligatorio_sql_jose_torres.facultad                         TO `bi`;
 GRANT SELECT ON obligatorio_sql_jose_torres.participante                     TO `bi`;
 GRANT SELECT ON obligatorio_sql_jose_torres.participante_programa_academico  TO `bi`;
 GRANT SELECT ON obligatorio_sql_jose_torres.programa_academico               TO `bi`;
@@ -36,7 +37,6 @@ GRANT SELECT ON obligatorio_sql_jose_torres.turno                            TO 
 GRANT SELECT ON obligatorio_sql_jose_torres.reserva                          TO `bi`;
 GRANT SELECT ON obligatorio_sql_jose_torres.reserva_participante             TO `bi`;
 GRANT SELECT ON obligatorio_sql_jose_torres.sancion_participante             TO `bi`;
-GRANT SELECT ON obligatorio_sql_jose_torres.participante_programa_academico  TO `bi`; -- (si necesitás repetir, deja sólo lo imprescindible)
 
 -- Permisos rol admin: hereda bi y suma privilegios de ABM
 GRANT `bi` TO `admin`;

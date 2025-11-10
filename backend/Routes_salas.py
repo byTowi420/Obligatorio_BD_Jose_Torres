@@ -7,11 +7,13 @@ from flask import g, jsonify, request
 from Queries_participantes import bi_query_promedio_participantes_salas
 from Queries_reservas import query_reservas_por_turno
 from Queries_salas import bi_query_salas_porcentaje_ocupacion, bi_query_top_salas_reservadas, query_actualizar_sala, query_crear_sala, query_edificio_existe, query_eliminar_sala, query_listar_edificios, query_listar_salas, query_listar_salas_disponibles, query_obtener_sala, query_reactivar_sala
+from Queries_turnos import query_obtener_turno
 
 
 def register_salas_routes(app, helpers):
     _get_current_participant = helpers.get_current_participant
     _participant_can_use_sala = helpers.participant_can_use_sala
+    _reservation_has_finished = helpers.reservation_has_finished
 
     @app.get("/home/salas")
     def home_salas():
@@ -46,6 +48,21 @@ def register_salas_routes(app, helpers):
                 "meta": None
             }, 400
 
+        turno = query_obtener_turno(id_turno)
+        if not turno:
+            return {
+                "ok": False,
+                "error": "El turno indicado no existe.",
+                "data": None,
+                "meta": None
+            }, 400
+
+        turno_finalizado = _reservation_has_finished(
+            fecha,
+            turno.get("hora_inicio"),
+            turno.get("hora_fin")
+        )
+
         salas = query_listar_salas(None, edificio, None)
         reservas = query_reservas_por_turno(edificio, fecha.isoformat(), id_turno)
         reservas_map = {res["nombre_sala"]: res for res in reservas}
@@ -54,6 +71,8 @@ def register_salas_routes(app, helpers):
         for sala in salas:
             reserva = reservas_map.get(sala["nombre_sala"])
             puede_reservar, motivo_restriccion = _participant_can_use_sala(participant, sala.get("tipo_sala"))
+            user_puede_reservar = puede_reservar and not turno_finalizado
+            motivo_final = "turno_finalizado" if turno_finalizado else motivo_restriccion
             resultado.append({
                 "nombre_sala": sala.get("nombre_sala"),
                 "edificio": sala.get("edificio"),
@@ -62,8 +81,8 @@ def register_salas_routes(app, helpers):
                 "reservada": bool(reserva),
                 "id_reserva": reserva.get("id_reserva") if reserva else None,
                 "estado_reserva": reserva.get("estado") if reserva else None,
-                "user_puede_reservar": puede_reservar,
-                "motivo_restriccion": motivo_restriccion
+                "user_puede_reservar": user_puede_reservar,
+                "motivo_restriccion": motivo_final
             })
 
         return {
