@@ -1,0 +1,40 @@
+version: "3.9"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: obligatorio-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: "Guillermina15?"
+      MYSQL_DATABASE: obligatorio_sql_jose_torres
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pGuillermina15?"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: obligatorio-backend
+    environment:
+      FLASK_APP: app.py
+      FLASK_ENV: production
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_USER: root
+      MYSQL_PASSWORD: "Guillermina15?"
+      MYSQL_DATABASE: obligatorio_sql_jose_torres
+    depends_on:
+      - mysql
+    ports:
+      - "5000:5000"
+
+volumes:
+  mysql_data:

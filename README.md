@@ -41,7 +41,7 @@ El objetivo de este README es funcionar como instructivo completo para levantar 
    ```
 ---
 
-## 2. Configurar y ejecutar el backend (Flask)
+## 2a. Configurar y ejecutar el backend (Flask)
 
 1. Posicionarse en la carpeta `backend`:
    ```powershell
@@ -62,6 +62,26 @@ El objetivo de este README es funcionar como instructivo completo para levantar 
    flask run --host=0.0.0.0 --port=5000
    ```
    El backend inicia tareas de mantenimiento (marcar reservas vencidas, normalizar sesiones) y expone todas las rutas REST en `http://localhost:5000/`.
+
+---
+
+## 2b. Ejecutar con Docker Compose (MySQL + backend)
+
+1. Desde la raiz del repo:
+   ```powershell
+   docker-compose up --build
+   ```
+   - Levanta MySQL 8 con los scripts de `db/` (tablas, permisos y seed) y el backend Flask en `http://localhost:5000`.
+   - Las variables clave ya estan en `docker-compose.yml`; el backend apunta a `MYSQL_HOST=mysql` con credenciales de root por defecto.
+2. Para detener los contenedores:
+   ```powershell
+   docker-compose down
+   ```
+3. El frontend se sigue ejecutando por consola:
+   ```powershell
+   cd front
+   dotnet run
+   ```
 
 ---
 
