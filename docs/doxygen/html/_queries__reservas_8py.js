@@ -1,0 +1,25 @@
+var _queries__reservas_8py =
+[
+    [ "Queries_reservas.bi_crear_reserva", "namespace_queries__reservas.html#a3ff37588cc0855d757d544d163485a41", null ],
+    [ "Queries_reservas.bi_query_historial_reservas_participante", "namespace_queries__reservas.html#a50b00ad26160c8a5b20d3f121cd8c1e5", null ],
+    [ "Queries_reservas.bi_query_historial_reservas_participante_total", "namespace_queries__reservas.html#ac83dc5f4ff1cc7c1e10f39418585273d", null ],
+    [ "Queries_reservas.bi_query_reservas_asistencias_rol_tipo", "namespace_queries__reservas.html#a3a5846ee5a18d23e594394fc1af363e2", null ],
+    [ "Queries_reservas.bi_query_reservas_carrera_facultad", "namespace_queries__reservas.html#a929fc9e23ece315f45f154a34a4b604c", null ],
+    [ "Queries_reservas.bi_query_reservas_ratio_uso", "namespace_queries__reservas.html#a0dbe77cbf84e971c76e41f2a764be0e6", null ],
+    [ "Queries_reservas.query_actualizar_estado_reserva", "namespace_queries__reservas.html#a496a2aec6a7b9cc8f56bff79554bf0a2", null ],
+    [ "Queries_reservas.query_actualizar_reserva", "namespace_queries__reservas.html#aa1268cab6363605baacb340f3bd0cf21", null ],
+    [ "Queries_reservas.query_crear_reserva_abm", "namespace_queries__reservas.html#abf071313ee75fecf1a6067fdecdeba59", null ],
+    [ "Queries_reservas.query_eliminar_participantes_reserva", "namespace_queries__reservas.html#a2bbfc9fdf65d672bee945ddb901d3098", null ],
+    [ "Queries_reservas.query_eliminar_reserva", "namespace_queries__reservas.html#ade0fb148d29fe1463167e322b9052064", null ],
+    [ "Queries_reservas.query_finalizar_reservas_vencidas", "namespace_queries__reservas.html#a228aca467cb8cc0eded4a2a7169c6acb", null ],
+    [ "Queries_reservas.query_listar_reservas", "namespace_queries__reservas.html#a623025ae3ed2c4d284e4cb639713804a", null ],
+    [ "Queries_reservas.query_listar_reservas_participante", "namespace_queries__reservas.html#a2907947a7a4c78ebe800d9e33cd6b29a", null ],
+    [ "Queries_reservas.query_listar_reservas_total", "namespace_queries__reservas.html#afd82131603efa8a5fd8cce9c212091b0", null ],
+    [ "Queries_reservas.query_obtener_estado_reserva", "namespace_queries__reservas.html#a52df2457dcc2f2dfed0e3be855dea75d", null ],
+    [ "Queries_reservas.query_obtener_reserva", "namespace_queries__reservas.html#a575227eba8811d1f77477a5086c6e825", null ],
+    [ "Queries_reservas.query_obtener_reserva_participante", "namespace_queries__reservas.html#aca521abdcf407406b320e759eb562d74", null ],
+    [ "Queries_reservas.query_obtener_reserva_por_slot", "namespace_queries__reservas.html#a9c4473029c7bc2e3bf2e4ab31b4eb26a", null ],
+    [ "Queries_reservas.query_reserva_incluye_participante", "namespace_queries__reservas.html#a02d3589a8bdc3011e336bd15941a287e", null ],
+    [ "Queries_reservas.query_reserva_tiene_rol", "namespace_queries__reservas.html#ae11e7936c6dc49b818870a53d95c6053", null ],
+    [ "Queries_reservas.query_reservas_por_turno", "namespace_queries__reservas.html#ab4a1f3805abb91636590497244a58679", null ]
+];

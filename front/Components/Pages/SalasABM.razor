@@ -27,6 +27,13 @@
             <button type="submit" class="btn btn-primary" disabled="@(loading)">Buscar</button>
             <button type="button" class="btn btn-secondary ms-2" @onclick="Limpiar" disabled="@(loading)">Limpiar</button>
         </div>
+        <div class="col-auto align-self-center mt-4">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="chkSalasEliminadas"
+                       @bind="mostrarEliminadas" @bind:after="OnMostrarEliminadasChanged" />
+                <label class="form-check-label" for="chkSalasEliminadas">Ver Eliminadas</label>
+            </div>
+        </div>
     </form>
 
     <button type="button" class="btn btn-success" @onclick="MostrarFormularioAlta" disabled="@(loading)">
@@ -67,18 +74,30 @@ else
                 <td>@sala.capacidad</td>
                 <td>@sala.tipo_sala</td>
                 <td>
-                    <button class="btn btn-sm btn-primary me-1" @onclick="() => MostrarFormularioEditar(sala)" title="Editar">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
-                            <path d="M15.502 1.94a.5.5 0 0 1 0 .706L14.459 3.69l-2-2L13.502.646a.5.5 0 0 1 .707 0l1.293 1.293zm-1.75 2.456-2-2L4.939 9.21a.5.5 0 0 0-.121.196l-.805 2.414a.25.25 0 0 0 .316.316l2.414-.805a.5.5 0 0 0 .196-.12l6.813-6.814z"/>
-                            <path fill-rule="evenodd" d="M1 13.5A1.5 1.5 0 0 0 2.5 15h11a1.5 1.5 0 0 0 1.5-1.5v-6a.5.5 0 0 0-1 0v6a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5H9a.5.5 0 0 0 0-1H2.5A1.5 1.5 0 0 0 1 2.5v11z"/>
-                        </svg>
-                    </button>
-                    <button class="btn btn-sm btn-danger" @onclick="() => ConfirmarEliminar(sala)" title="Eliminar">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
-                            <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z"/>
-                            <path fill-rule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3V2h11v1h-11z"/>
-                        </svg>
-                    </button>
+                    @if (mostrarEliminadas)
+                    {
+                        <button class="btn btn-sm btn-success" @onclick="() => ConfirmarReactivar(sala)" title="Reactivar">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                                <path d="M2 2a.5.5 0 0 1 .5-.5h5.707a.5.5 0 0 1 .354.146l3.793 3.793a.5.5 0 0 1 .146.354V14a1 1 0 0 1-1 1H2.5a.5.5 0 0 1-.5-.5z"/>
+                                <path d="M8 1.5v3a.5.5 0 0 0 .5.5h3"/>
+                            </svg>
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-primary me-1" @onclick="() => MostrarFormularioEditar(sala)" title="Editar">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                                <path d="M15.502 1.94a.5.5 0 0 1 0 .706L14.459 3.69l-2-2L13.502.646a.5.5 0 0 1 .707 0l1.293 1.293zm-1.75 2.456-2-2L4.939 9.21a.5.5 0 0 0-.121.196l-.805 2.414a.25.25 0 0 0 .316.316l2.414-.805a.5.5 0 0 0 .196-.12l6.813-6.814z"/>
+                                <path fill-rule="evenodd" d="M1 13.5A1.5 1.5 0 0 0 2.5 15h11a1.5 1.5 0 0 0 1.5-1.5v-6a.5.5 0 0 0-1 0v6a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5H9a.5.5 0 0 0 0-1H2.5A1.5 1.5 0 0 0 1 2.5v11z"/>
+                            </svg>
+                        </button>
+                        <button class="btn btn-sm btn-danger" @onclick="() => ConfirmarEliminar(sala)" title="Eliminar">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                                <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z"/>
+                                <path fill-rule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3V2h11v1h-11z"/>
+                            </svg>
+                        </button>
+                    }
                 </td>
             </tr>
         }
@@ -168,6 +187,34 @@ else
     </div>
 }
 
+@* Modal de confirmación para reactivar *@
+@if (mostrarModalReactivar)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirmar Reactivación</h5>
+                    <button type="button" class="btn-close" @onclick="CancelarReactivar"></button>
+                </div>
+                <div class="modal-body">
+                    <p>¿Desea reactivar la sala <strong>@salaAReactivar?.nombre_sala</strong> del edificio <strong>@salaAReactivar?.edificio</strong>?</p>
+                    @if (!string.IsNullOrEmpty(errorModal))
+                    {
+                        <div class="alert alert-danger">@errorModal</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CancelarReactivar">Cancelar</button>
+                    <button type="button" class="btn btn-success" @onclick="ReactivarSalaConfirmada" disabled="@(reactivando)">
+                        @(reactivando ? "Reactivando..." : "Reactivar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     public record SalaDTO(string nombre_sala, string edificio, int capacidad, string tipo_sala);
     public record EdificioDTO(string nombre_edificio, string direccion, string departamento);
@@ -184,6 +231,8 @@ else
     bool loading = true;
     bool guardando = false;
     bool eliminando = false;
+    bool reactivando = false;
+    bool mostrarEliminadas = false;
     string? error;
     string? errorModal;
     List<SalaDTO> salas = new();
@@ -202,6 +251,7 @@ else
     // Modal
     bool mostrarModal = false;
     bool mostrarModalEliminar = false;
+    bool mostrarModalReactivar = false;
     bool esEdicion = false;
     string? formNombreSala;
     string? formEdificio;
@@ -212,8 +262,9 @@ else
     string? nombreSalaOriginal;
     string? edificioOriginal;
 
-    // Para eliminación
+    // Para eliminación / reactivación
     SalaDTO? salaAEliminar;
+    SalaDTO? salaAReactivar;
 
     List<SalaDTO> SalasOrdenadas
     {
@@ -271,6 +322,12 @@ else
         filtroNombreSala = null;
         filtroEdificio = null;
         filtroTipoSala = null;
+        mostrarEliminadas = false;
+        _ = CargarSalas();
+    }
+
+    void OnMostrarEliminadasChanged()
+    {
         _ = CargarSalas();
     }
 
@@ -286,7 +343,8 @@ else
             {
                 ["nombre_sala"] = filtroNombreSala,
                 ["edificio"] = filtroEdificio,
-                ["tipo_sala"] = filtroTipoSala
+                ["tipo_sala"] = filtroTipoSala,
+                ["solo_eliminadas"] = mostrarEliminadas ? "true" : "false"
             };
             var url = QueryHelpers.AddQueryString("/Salas/ABM/listar", qs!);
             var resp = await http.GetFromJsonAsync<ApiResp<List<SalaDTO>>>(url);
@@ -303,6 +361,7 @@ else
         finally
         {
             loading = false;
+            await InvokeAsync(StateHasChanged);
         }
     }
 
@@ -455,6 +514,52 @@ else
         finally
         {
             eliminando = false;
+        }
+    }
+
+    void ConfirmarReactivar(SalaDTO sala)
+    {
+        salaAReactivar = sala;
+        errorModal = null;
+        mostrarModalReactivar = true;
+    }
+
+    void CancelarReactivar()
+    {
+        mostrarModalReactivar = false;
+        salaAReactivar = null;
+        errorModal = null;
+        reactivando = false;
+    }
+
+    async Task ReactivarSalaConfirmada()
+    {
+        if (salaAReactivar is null) return;
+        reactivando = true;
+        errorModal = null;
+        try
+        {
+            var http = HttpFactory.CreateClient("backend");
+            var path = $"/Salas/ABM/{System.Uri.EscapeDataString(salaAReactivar.nombre_sala)}/{System.Uri.EscapeDataString(salaAReactivar.edificio)}/reactivar";
+            var resp = await http.PostAsync(path, null);
+            var result = await resp.Content.ReadFromJsonAsync<ApiResp<object>>();
+            if (result?.ok == true)
+            {
+                CancelarReactivar();
+                await CargarSalas();
+            }
+            else
+            {
+                errorModal = result?.error ?? "No se pudo reactivar la sala.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorModal = ex.Message;
+        }
+        finally
+        {
+            reactivando = false;
         }
     }
 }

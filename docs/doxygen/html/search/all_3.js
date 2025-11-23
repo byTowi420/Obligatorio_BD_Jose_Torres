@@ -1,0 +1,23 @@
+var searchData=
+[
+  ['backendbaseuri_0',['backendBaseUri',['../_program_8cs.html#af12ebb51849f94b9fdd78b36608dabcf',1,'Program.cs']]],
+  ['backendhttpclientfactory_1',['BackendHttpClientFactory',['../class_f_r_o_n_t___b_d_1_1_services_1_1_backend_http_client_factory.html',1,'FRONT_BD.Services.BackendHttpClientFactory'],['../class_f_r_o_n_t___b_d_1_1_services_1_1_backend_http_client_factory.html#aaab120b5e4e0233e04a61e4cfdcfab16',1,'FRONT_BD.Services.BackendHttpClientFactory.BackendHttpClientFactory()']]],
+  ['backendhttpclientfactory_2ecs_2',['BackendHttpClientFactory.cs',['../_backend_http_client_factory_8cs.html',1,'']]],
+  ['backup_2fnavmenu_2erazor_3',['NavMenu.razor',['../backup_2_nav_menu_8razor.html',1,'']]],
+  ['bi_5fcrear_5freserva_4',['bi_crear_reserva',['../namespace_queries__reservas.html#a3ff37588cc0855d757d544d163485a41',1,'Queries_reservas']]],
+  ['bi_5fquery_5fhistorial_5freservas_5fparticipante_5',['bi_query_historial_reservas_participante',['../namespace_queries__reservas.html#a50b00ad26160c8a5b20d3f121cd8c1e5',1,'Queries_reservas']]],
+  ['bi_5fquery_5fhistorial_5freservas_5fparticipante_5ftotal_6',['bi_query_historial_reservas_participante_total',['../namespace_queries__reservas.html#ac83dc5f4ff1cc7c1e10f39418585273d',1,'Queries_reservas']]],
+  ['bi_5fquery_5fhistorial_5fsanciones_5fparticipante_7',['bi_query_historial_sanciones_participante',['../namespace_queries__sanciones.html#ac63036b9bbcbe243f009542b5053dcf8',1,'Queries_sanciones']]],
+  ['bi_5fquery_5fhistorial_5fsanciones_5fparticipante_5ftotal_8',['bi_query_historial_sanciones_participante_total',['../namespace_queries__sanciones.html#adeaed8e2c3079cf8deaa0fab51d94fcf',1,'Queries_sanciones']]],
+  ['bi_5fquery_5fparticipantes_5ftop_9',['bi_query_participantes_top',['../namespace_queries__participantes.html#a4f6b24ce9b56e6078ca751f25fe86d13',1,'Queries_participantes']]],
+  ['bi_5fquery_5fpromedio_5fparticipantes_5fsalas_10',['bi_query_promedio_participantes_salas',['../namespace_queries__participantes.html#a688d89d8399346f3dac6ee7a6cd30a0f',1,'Queries_participantes']]],
+  ['bi_5fquery_5freservas_5fasistencias_5frol_5ftipo_11',['bi_query_reservas_asistencias_rol_tipo',['../namespace_queries__reservas.html#a3a5846ee5a18d23e594394fc1af363e2',1,'Queries_reservas']]],
+  ['bi_5fquery_5freservas_5fcarrera_5ffacultad_12',['bi_query_reservas_carrera_facultad',['../namespace_queries__reservas.html#a929fc9e23ece315f45f154a34a4b604c',1,'Queries_reservas']]],
+  ['bi_5fquery_5freservas_5fratio_5fuso_13',['bi_query_reservas_ratio_uso',['../namespace_queries__reservas.html#a0dbe77cbf84e971c76e41f2a764be0e6',1,'Queries_reservas']]],
+  ['bi_5fquery_5fsalas_5fporcentaje_5focupacion_14',['bi_query_salas_porcentaje_ocupacion',['../namespace_queries__salas.html#afd47e1def21d2bb75ea7b52aa99ba437',1,'Queries_salas']]],
+  ['bi_5fquery_5fsanciones_5frol_5ftipo_15',['bi_query_sanciones_rol_tipo',['../namespace_queries__sanciones.html#a99e478a926650e53e07be644dd1f60a6',1,'Queries_sanciones']]],
+  ['bi_5fquery_5ftop_5fsalas_5freservadas_16',['bi_query_top_salas_reservadas',['../namespace_queries__salas.html#acd735993bd4945a932f3bc6bf228aed2',1,'Queries_salas']]],
+  ['bi_5fquery_5ftop_5fturnos_5fsalas_17',['bi_query_top_turnos_salas',['../namespace_queries__turnos.html#a3596bad477b712fb948633aea8b5cced',1,'Queries_turnos']]],
+  ['bi_5fquery_5fturnos_5fdemandados_18',['bi_query_turnos_demandados',['../namespace_queries__turnos.html#ad10dcde7550434328578cbf14a8a4bb1',1,'Queries_turnos']]],
+  ['builder_19',['builder',['../_program_8cs.html#a2f78352277081c620fd4cf92a5ce15e5',1,'Program.cs']]]
+];

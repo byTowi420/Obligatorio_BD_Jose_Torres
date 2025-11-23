@@ -1,3 +1,5 @@
+@* @file Components/Pages/TopTurnosSalas.razor
+   @brief Reporte combinado de turnos y salas con mayor demanda. *@
 @page "/salas/top-turnos"
 @using Microsoft.AspNetCore.WebUtilities
 @inject IHttpClientFactory HttpFactory
@@ -65,8 +67,14 @@ else
 
 @code {
     // DTO en snake_case para matchear el JSON actual
+    /// <summary>
+    /// Registro combinado de sala, edificio y turno mas demandado.
+    /// </summary>
     public record TurnoDTO(string nombre_sala, string edificio,string hora_inicio, int reservas);
 
+    /// <summary>
+    /// Envelope generico del backend.
+    /// </summary>
     public class ApiResp<T>
     {
         public bool ok { get; set; }
@@ -74,6 +82,9 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
+    /// <summary>
+    /// Metadata basica con el total retornado.
+    /// </summary>
     public class Meta { public int count { get; set; } }
 
     bool loading = true;
@@ -81,9 +92,18 @@ else
     List<TurnoDTO> datos = new();
 
     // Ordenamiento
+    /// <summary>
+    /// Estado actual del ordenamiento en la tabla.
+    /// </summary>
     SortState sort = new(nameof(TurnoDTO.reservas), false);
+    /// <summary>
+    /// Re-renderiza al cambiar la columna de orden.
+    /// </summary>
     void OnSortToggle(string _) { StateHasChanged(); }
 
+    /// <summary>
+    /// Lista ordenada segun la columna activa.
+    /// </summary>
     List<TurnoDTO> DatosOrdenados
     {
         get
@@ -112,6 +132,9 @@ else
     DateTime? desde;
     DateTime? hasta;
 
+    /// <summary>
+    /// Carga inicial sin filtros.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         // Sin fechas predefinidas
@@ -120,6 +143,9 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Valida filtros y vuelve a consultar la API.
+    /// </summary>
     async Task Buscar()
     {
         error = null;
@@ -133,11 +159,17 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Handler del submit del formulario.
+    /// </summary>
     async Task OnSubmitBuscar()
     {
         await Buscar();
     }
 
+    /// <summary>
+    /// Limpia filtros y restablece el valor de top.
+    /// </summary>
     void Resetear()
     {
         nombre_sala = null;
@@ -149,6 +181,9 @@ else
         _ = CargarAsync(); // fire-and-forget UI
     }
 
+    /// <summary>
+    /// Llama a /salas/top-turnos con los filtros vigentes.
+    /// </summary>
     async Task CargarAsync()
     {
         loading = true;

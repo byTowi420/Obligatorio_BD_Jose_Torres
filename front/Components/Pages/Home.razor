@@ -1,7 +1,1759 @@
 ﻿@page "/"
+@using Microsoft.AspNetCore.WebUtilities
+@using System.Linq
+@inject IHttpClientFactory HttpFactory
+@inject AuthState Auth
+@inject IJSRuntime JS
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Reservas personales</PageTitle>
 
-<h1>Hello, world!</h1>
+@if (!Auth.SessionLoaded)
+{
+    <div class="alert alert-info">Recuperando sesión...</div>
+}
+else if (loadingInit)
+{
+    <div class="alert alert-info">Cargando datos iniciales...</div>
+}
+else if (!string.IsNullOrEmpty(initError))
+{
+    <div class="alert alert-danger">@initError</div>
+}
+else
+{
+    if (currentUser?.sancionado == true)
+    {
+        <div class="alert alert-warning mb-3">
+            Tu usuario está suspendido y no podés generar nuevas reservas.
+        </div>
+    }
 
-Welcome to your new app.
+    <div class="alert alert-info mb-3">
+        Recordá que solo podés reservar hasta 2 horas activas por día y un máximo de 3 reservas activas por semana.
+        Docentes y estudiantes de posgrado no tienen estas restricciones cuando usan las salas exclusivas para ellos.
+    </div>
+
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-auto">
+            <label class="form-label">Edificio</label>
+            <select class="form-select" @bind="selectedEdificio" @bind:after="OnFiltrosActualizados">
+                <option value="">Seleccione...</option>
+                @foreach (var edificio in edificios)
+                {
+                    <option value="@edificio.nombre_edificio">@edificio.nombre_edificio</option>
+                }
+            </select>
+        </div>
+        <div class="col-auto">
+            <label class="form-label">Turno</label>
+            <select class="form-select" @bind="selectedTurno" @bind:after="OnFiltrosActualizados">
+                <option value="">Seleccione...</option>
+                @foreach (var turno in turnos)
+                {
+                    <option value="@turno.id_turno">@($"{turno.hora_inicio} - {turno.hora_fin}")</option>
+                }
+            </select>
+        </div>
+        <div class="col-auto">
+            <label class="form-label">Fecha</label>
+            <input type="date"
+                   class="form-control"
+                   @bind="selectedDate"
+                   @bind:format="yyyy-MM-dd"
+                   @bind:after="OnFiltrosActualizados"
+                   min="@MinimaFechaPermitida" />
+        </div>
+        <div class="col-auto ms-auto mt-2 mt-md-0">
+            <button type="button" class="btn btn-outline-primary" @onclick="AbrirMisReservasModal">
+                Mis Reservas
+            </button>
+        </div>
+    </div>
+
+    @if (!FiltrosCompletos)
+    {
+        <div class="alert alert-secondary">Elige Edificio y Turno para ver las salas disponibles.</div>
+    }
+    else
+    {
+        <div class="home-legend mb-3">
+            <span class="legend-item">
+                <span class="legend-dot available"></span>Disponible
+            </span>
+            <span class="legend-item">
+                <span class="legend-dot reserved"></span>Reservada
+            </span>
+            <span class="legend-item">
+                <span class="legend-dot blocked"></span>No habilitada
+            </span>
+        </div>
+
+        @if (loadingSalas)
+        {
+            <div class="alert alert-info">Buscando salas...</div>
+        }
+        else if (!string.IsNullOrEmpty(salasError))
+        {
+            <div class="alert alert-danger">@salasError</div>
+        }
+        else if (salas.Count == 0)
+        {
+            <div class="alert alert-secondary">No se encontraron salas para los filtros seleccionados.</div>
+        }
+        else
+        {
+            <div class="sala-grid">
+                @foreach (var sala in salas)
+                {
+                    var cssClass = GetSalaCss(sala);
+                    var tipoEtiqueta = NormalizeSalaTipo(sala.tipo_sala).ToUpperInvariant();
+                    var estadoEtiqueta = GetSalaDisponibilidadLabel(sala);
+                    var estadoIconClass = GetSalaStatusIconClass(sala);
+                    var reservaUsuario = ObtenerReservaUsuario(sala.id_reserva);
+                    var esAnfitrionSala = reservaUsuario is not null && EsAnfitrionReserva(reservaUsuario);
+                    var puedeGestionarSala = esAnfitrionSala && reservaUsuario is not null && PuedeGestionarReserva(reservaUsuario);
+                    var puedeCancelarSala = esAnfitrionSala && reservaUsuario is not null && PuedeCancelarReserva(reservaUsuario);
+                    var restriccionMensaje = GetSalaRestriccionMensaje(sala);
+                    <div class="@cssClass"
+                         role="button"
+                         @onclick="() => OnSalaClick(sala)">
+                        <div class="sala-name">@sala.nombre_sala</div>
+                        <div class="sala-details text-uppercase">Tipo: @tipoEtiqueta</div>
+                        <div class="sala-details">Capacidad: <strong>@sala.capacidad</strong></div>
+                        <div class="sala-status-indicator d-flex align-items-center gap-2">
+                            <span class="@estadoIconClass" title="@estadoEtiqueta">
+                                <span class="status-icon" aria-hidden="true">
+                                    @if (sala.reservada && !esAnfitrionSala)
+                                    {
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor">
+                                            <path d="M10.5 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0" />
+                                            <path d="M0 8s3-5.5 8-5.5S16 8 16 8s-3 5.5-8 5.5S0 8 0 8m8 3.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7" />
+                                        </svg>
+                                    }
+                                    else
+                                    {
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor">
+                                            <path d="M6.5 14.5v-3.505c0-.245.25-.495.5-.495h2c.25 0 .5.25.5.5v3.5a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.146-.354L13 5.793V2.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v1.293L8.354 1.146a.5.5 0 0 0-.708 0l-6 6A.5.5 0 0 0 1.5 7.5v7a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 .5-.5Z" />
+                                        </svg>
+                                    }
+                                </span>
+                            </span>
+                            <span class="sala-status-text">@estadoEtiqueta</span>
+                        </div>
+                        @if (sala.reservada && !string.IsNullOrWhiteSpace(sala.estado_reserva))
+                        {
+                            <div class="sala-details text-muted small">
+                                Estado actual: @CapitalizarEstado(sala.estado_reserva)
+                            </div>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(restriccionMensaje))
+                        {
+                            <div class="sala-details text-muted small">@restriccionMensaje</div>
+                        }
+                        @if (sala.reservada && sala.id_reserva.HasValue && esAnfitrionSala && reservaUsuario is not null)
+                        {
+                            <div class="sala-actions d-flex gap-2 flex-wrap mt-3">
+                                @if (puedeGestionarSala)
+                                {
+                                    <button class="reserva-action-btn btn btn-primary btn-sm"
+                                            type="button"
+                                            title="Gestionar participantes"
+                                            @onclick="async () => await OnSalaGestionarClick(reservaUsuario)"
+                                            @onclick:stopPropagation="true">
+                                        <svg xmlns="http://www.w3.org/2000/svg"
+                                             viewBox="0 0 16 16"
+                                             fill="currentColor"
+                                             aria-hidden="true">
+                                            <path d="M15 14s1 0 1-1-1-4-5-4-5 3-5 4 1 1 1 1zm-7.978-1L7 12.996c.001-.264.167-1.03.76-1.72C8.312 10.629 9.282 10 11 10c1.717 0 2.687.63 3.24 1.276.593.69.758 1.457.76 1.72l-.008.002-.014.002zM11 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4m3-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0M6.936 9.28a6 6 0 0 0-1.23-.247A7 7 0 0 0 5 9c-4 0-5 3-5 4q0 1 1 1h4.216A2.24 2.24 0 0 1 5 13c0-1.01.377-2.042 1.09-2.904.243-.294.526-.569.846-.816M4.92 10A5.5 5.5 0 0 0 4 13H1c0-.26.164-1.03.76-1.724.545-.636 1.492-1.256 3.16-1.275ZM1.5 5.5a3 3 0 1 1 6 0 3 3 0 0 1-6 0m3-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4" />
+                                        </svg>
+                                        <span class="visually-hidden">Gestionar participantes</span>
+                                    </button>
+                                }
+                                @if (puedeCancelarSala)
+                                {
+                                    <button class="reserva-action-btn btn btn-outline-danger btn-sm"
+                                            type="button"
+                                            title="Cancelar reserva"
+                                            disabled="@EstaAccionEnProgreso(reservaUsuario.id_reserva)"
+                                            @onclick="async () => await OnSalaCancelarClick(reservaUsuario)"
+                                            @onclick:stopPropagation="true">
+                                        <svg xmlns="http://www.w3.org/2000/svg"
+                                             viewBox="0 0 16 16"
+                                             fill="currentColor"
+                                             aria-hidden="true">
+                                            <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708" />
+                                        </svg>
+                                        <span class="visually-hidden">
+                                            @(EstaAccionEnProgreso(reservaUsuario.id_reserva) ? "Cancelando..." : "Cancelar reserva")
+                                        </span>
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    }
+}
+
+@if (mostrarMisReservasModal)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Mis reservas</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarMisReservasModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (loadingMisReservas)
+                    {
+                        <div class="alert alert-info">Cargando tus reservas...</div>
+                    }
+                    else if (!string.IsNullOrEmpty(misReservasError))
+                    {
+                        <div class="alert alert-danger">@misReservasError</div>
+                    }
+                    else if (misReservas.Count == 0)
+                    {
+                        <div class="alert alert-secondary">Todavía no tenés reservas futuras o pasadas.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle">
+                                <thead>
+                                    <tr>
+                                        <th>Sala</th>
+                                        <th>Edificio</th>
+                                        <th>Fecha</th>
+                                        <th>Turno</th>
+                                        <th>Estado</th>
+                                        <th>Cupo</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var reserva in misReservas)
+                                    {
+                                        var esAnfitrion = EsAnfitrionReserva(reserva);
+                                        var puedeGestionar = PuedeGestionarReserva(reserva);
+                                        var puedeCancelar = PuedeCancelarReserva(reserva);
+                                        var puedeDarseDeBaja = PuedeDarseDeBaja(reserva);
+                                        var esActiva = EsReservaActiva(reserva);
+                                        var puedeVerParticipantes = reserva.es_pasada || !esAnfitrion || esActiva;
+                                        var capacidadTexto = reserva.capacidad.HasValue ? reserva.capacidad.Value.ToString() : "-";
+                                        <tr class="@(reserva.es_pasada ? "table-light" : string.Empty)">
+                                            <td>
+                                                <strong>@reserva.nombre_sala</strong>
+                                                <div class="text-muted small text-uppercase">@NormalizeSalaTipo(reserva.tipo_sala)</div>
+                                            </td>
+                                            <td>@reserva.edificio</td>
+                                            <td>
+                                                <div>@GetReservaFechaTexto(reserva)</div>
+                                            </td>
+                                            <td>@($"{reserva.hora_inicio} - {reserva.hora_fin}")</td>
+                                            <td>
+                                                <span class="badge @GetReservaEstadoBadgeClase(reserva)">
+                                                    @CapitalizarEstado(reserva.estado)
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <strong>@reserva.participantes</strong>
+                                                /
+                                                <strong>@capacidadTexto</strong>
+                                            </td>
+                                            <td>
+                                                <div class="d-flex flex-wrap gap-2">
+                                                    @if (puedeVerParticipantes)
+                                                    {
+                                                        <button class="reserva-action-btn btn btn-outline-secondary"
+                                                                type="button"
+                                                                title="Ver participantes"
+                                                                @onclick="() => VerParticipantesReserva(reserva)">
+                                                            <svg xmlns="http://www.w3.org/2000/svg"
+                                                                 viewBox="0 0 16 16"
+                                                                 fill="currentColor"
+                                                                 aria-hidden="true">
+                                                                <path d="M15 14s1 0 1-1-1-4-5-4-5 3-5 4 1 1 1 1zm-7.978-1L7 12.996c.001-.264.167-1.03.76-1.72C8.312 10.629 9.282 10 11 10c1.717 0 2.687.63 3.24 1.276.593.69.758 1.457.76 1.72l-.008.002-.014.002zM11 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4m3-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0M6.936 9.28a6 6 0 0 0-1.23-.247A7 7 0 0 0 5 9c-4 0-5 3-5 4q0 1 1 1h4.216A2.24 2.24 0 0 1 5 13c0-1.01.377-2.042 1.09-2.904.243-.294.526-.569.846-.816M4.92 10A5.5 5.5 0 0 0 4 13H1c0-.26.164-1.03.76-1.724.545-.636 1.492-1.256 3.16-1.275ZM1.5 5.5a3 3 0 1 1 6 0 3 3 0 0 1-6 0m3-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4"/>
+                                                            </svg>
+                                                            <span class="visually-hidden">Ver participantes</span>
+                                                        </button>
+                                                    }
+                                                    @if (!reserva.es_pasada)
+                                                    {
+                                                        if (esAnfitrion)
+                                                        {
+                                                            if (puedeGestionar)
+                                                            {
+                                                                <button class="reserva-action-btn btn btn-primary"
+                                                                        type="button"
+                                                                        title="Gestionar participantes"
+                                                                        @onclick="() => AbrirGestionReservaAsync(reserva)">
+                                                                    <svg xmlns="http://www.w3.org/2000/svg"
+                                                                         viewBox="0 0 16 16"
+                                                                         fill="currentColor"
+                                                                         aria-hidden="true">
+                                                                        <path d="M15 14s1 0 1-1-1-4-5-4-5 3-5 4 1 1 1 1zm-7.978-1L7 12.996c.001-.264.167-1.03.76-1.72C8.312 10.629 9.282 10 11 10c1.717 0 2.687.63 3.24 1.276.593.69.758 1.457.76 1.72l-.008.002-.014.002zM11 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4m3-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0M6.936 9.28a6 6 0 0 0-1.23-.247A7 7 0 0 0 5 9c-4 0-5 3-5 4q0 1 1 1h4.216A2.24 2.24 0 0 1 5 13c0-1.01.377-2.042 1.09-2.904.243-.294.526-.569.846-.816M4.92 10A5.5 5.5 0 0 0 4 13H1c0-.26.164-1.03.76-1.724.545-.636 1.492-1.256 3.16-1.275ZM1.5 5.5a3 3 0 1 1 6 0 3 3 0 0 1-6 0m3-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4"/>
+                                                                    </svg>
+                                                                    <span class="visually-hidden">Gestionar participantes</span>
+                                                                </button>
+                                                            }
+                                                            if (puedeCancelar)
+                                                            {
+                                                                <button class="reserva-action-btn btn btn-outline-danger"
+                                                                        type="button"
+                                                                        title="Cancelar reserva"
+                                                                        disabled="@EstaAccionEnProgreso(reserva.id_reserva)"
+                                                                        @onclick="() => CancelarReservaAsync(reserva)">
+                                                                    <svg xmlns="http://www.w3.org/2000/svg"
+                                                                         viewBox="0 0 16 16"
+                                                                         fill="currentColor"
+                                                                         aria-hidden="true">
+                                                                        <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708"/>
+                                                                    </svg>
+                                                                    <span class="visually-hidden">
+                                                                        @(EstaAccionEnProgreso(reserva.id_reserva) ? "Cancelando..." : "Cancelar reserva")
+                                                                    </span>
+                                                                </button>
+                                                            }
+                                                        }
+                                                        else if (puedeDarseDeBaja)
+                                                        {
+                                                            <button class="reserva-action-btn btn btn-outline-danger"
+                                                                    type="button"
+                                                                    title="Darme de baja"
+                                                                    disabled="@EstaAccionEnProgreso(reserva.id_reserva)"
+                                                                    @onclick="() => DarDeBajaReservaAsync(reserva)">
+                                                                <svg xmlns="http://www.w3.org/2000/svg"
+                                                                     viewBox="0 0 16 16"
+                                                                     fill="currentColor"
+                                                                     aria-hidden="true">
+                                                                    <path d="M2 8a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 0 1h-11A.5.5 0 0 1 2 8"/>
+                                                                </svg>
+                                                                <span class="visually-hidden">
+                                                                    @(EstaAccionEnProgreso(reserva.id_reserva) ? "Procesando..." : "Darme de baja")
+                                                                </span>
+                                                            </button>
+                                                        }
+                                                    }
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CerrarMisReservasModal">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (mostrarGestionReservaModal && reservaEnGestion is not null)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.6);">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header gestion-header align-items-start">
+                    <div class="gestion-header-info">
+                        <h5 class="modal-title mb-1">Gestionar reserva - @reservaEnGestion.nombre_sala</h5>
+                        <div class="text-muted small d-flex flex-wrap gap-2">
+                            <span>@reservaEnGestion.edificio</span>
+                            <span>•</span>
+                            <span>@GetReservaFechaTexto(reservaEnGestion)</span>
+                            <span>•</span>
+                            <span>@($"{reservaEnGestion.hora_inicio} - {reservaEnGestion.hora_fin}")</span>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close ms-auto" @onclick="CerrarGestionReservaModal" disabled="@guardandoGestionReserva"></button>
+                </div>
+                <div class="modal-body gestion-modal-body">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 capacidad-row">
+                        <div class="fw-semibold text-muted">
+                            Capacidad:
+                            <span class="text-dark">@reservaEnGestion.participantes</span>
+                            /
+                            <span class="text-dark">@(reservaEnGestion.capacidad?.ToString() ?? "Sin límite")</span>
+                        </div>
+        <div>
+                            @if (GestionCapacidadCompleta)
+                            {
+                                <span class="badge bg-warning text-dark">Capacidad completa</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-light text-dark">
+                                    Cupos disponibles: @GestionCuposDisponiblesTexto
+                                </span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="mb-0">Agregar participantes</h6>
+                            @if (EsReservaEnGestionAnfitrion)
+                            {
+                                <small class="text-muted">Selecciona participantes y luego confirma con "Agregar seleccionados".</small>
+                            }
+                        </div>
+                        @if (EsReservaEnGestionAnfitrion)
+                        {
+                            <div class="gestion-multi-wrapper mb-2">
+                                <div class="gestion-multi-select">
+                                    @foreach (var ci in GestionNuevosParticipantesOrdenados)
+                                    {
+                                        <span class="gestion-tag">
+                                            <span>@GetParticipanteGestionNombre(ci)</span>
+                                            <button type="button"
+                                                    class="gestion-tag-remove"
+                                                    title="Quitar"
+                                                    @onclick="() => RemoverParticipanteGestionSeleccion(ci)">
+                                                &times;
+                                            </button>
+                                        </span>
+                                    }
+                                    <input class="gestion-input"
+                                           type="text"
+                                           placeholder="Buscar participante..."
+                                           value="@busquedaGestionParticipante"
+                                           @oninput="OnGestionBusquedaChanged"
+                                           disabled="@guardandoGestionReserva" />
+                                </div>
+                                <div class="gestion-dropdown">
+                                    @if (loadingGestionDisponibles)
+                                    {
+                                        <div class="text-muted small px-2 py-1">Buscando participantes...</div>
+                                    }
+                                    else if (!ParticipantesGestionDropdown.Any())
+                                    {
+                                        <div class="text-muted small px-2 py-1">No hay coincidencias para agregar.</div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var participante in ParticipantesGestionDropdown)
+                                        {
+                                            var restriccion = GetGestionParticipanteRestriccion(participante);
+                                            var yaRegistrado = ParticipanteYaRegistrado(participante.ci);
+                                            var disabled = restriccion is not null || yaRegistrado || GestionCapacidadCompleta || guardandoGestionReserva;
+                                            <button type="button"
+                                                    class="gestion-dropdown-item @(disabled ? "disabled" : string.Empty)"
+                                                    disabled="@disabled"
+                                                    @onclick="() => AgregarParticipanteGestionDesdeLista(participante)">
+                                                <div>
+                                                    <strong>@participante.nombre @participante.apellido</strong>
+                                                    <span class="badge bg-light text-dark ms-1">@participante.tipo_sala_admite</span>
+                                                </div>
+                                                <div class="text-muted small">@participante.ci</div>
+                                                @if (restriccion is not null)
+                                                {
+                                                    <span class="badge bg-warning text-dark mt-1">@restriccion</span>
+                                                }
+                                            </button>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="alert alert-secondary mb-0">
+                                Solo el anfitrión puede agregar participantes.
+                            </div>
+                        }
+                    </div>
+
+                    <h6 class="mb-2">Participantes actuales</h6>
+                    <div class="gestion-participantes-wrapper">
+                        @if (loadingGestionParticipantes)
+                        {
+                            <div class="alert alert-info">Cargando participantes...</div>
+                        }
+                        else if (participantesGestion.Count == 0)
+                        {
+                            <div class="alert alert-secondary">Aún no hay participantes registrados.</div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive gestion-participantes-list">
+                                <table class="table table-sm">
+                                <thead>
+                                    <tr>
+                                        <th>CI</th>
+                                        <th>Nombre</th>
+                                        <th>Rol</th>
+                                        <th>Email</th>
+                                        <th>Tipo</th>
+                                        @if (EsReservaEnGestionAnfitrion)
+                                        {
+                                            <th class="text-end">Acciones</th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var participante in participantesGestion)
+                                    {
+                                        <tr class="@(participante.sancionado ? "table-warning" : string.Empty)">
+                                            <td>@participante.ci</td>
+                                            <td>
+                                                @participante.nombre @participante.apellido
+                                                @if (EsUsuarioActual(participante.ci))
+                                                {
+                                                    <span class="badge bg-primary ms-1">Vos</span>
+                                                }
+                                            </td>
+                                            <td>
+                                                <span class="@GetRolBadgeClass(participante.rol)">
+                                                    @GetRolEtiqueta(participante.rol)
+                                                </span>
+                                            </td>
+                                            <td>@participante.email</td>
+                                            <td>@participante.tipo_sala_admite</td>
+                                            @if (EsReservaEnGestionAnfitrion)
+                                            {
+                                                <td class="text-end">
+                                                    @if (!string.Equals(participante.rol, "anfitrion", StringComparison.OrdinalIgnoreCase))
+                                                    {
+                                                        <button class="btn btn-sm btn-outline-danger"
+                                                                type="button"
+                                                                title="Quitar participante"
+                                                                disabled="@guardandoGestionReserva"
+                                                                @onclick="() => QuitarParticipanteGestionAsync(participante)">
+                                                            Quitar
+                                                        </button>
+                                                    }
+                                                </td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                            </div>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(gestionReservaError))
+                    {
+                        <div class="alert alert-danger mt-3">@gestionReservaError</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CerrarGestionReservaModal" disabled="@guardandoGestionReserva">Cerrar</button>
+                    @if (EsReservaEnGestionAnfitrion)
+                    {
+                        <button class="btn btn-primary"
+                                type="button"
+                                @onclick="GuardarParticipantesGestionAsync"
+                                disabled="@(guardandoGestionReserva || gestionNuevosParticipantes.Count == 0)">
+                            @(guardandoGestionReserva ? "Guardando..." : "Agregar seleccionados")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (mostrarParticipantesModal && salaSeleccionada is not null)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Participantes - @salaSeleccionada.nombre_sala</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarParticipantesModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (loadingParticipantes)
+                    {
+                        <div class="alert alert-info">Cargando participantes...</div>
+                    }
+                    else if (!string.IsNullOrEmpty(participantesError))
+                    {
+                        <div class="alert alert-danger">@participantesError</div>
+                    }
+                    else if (participantesReserva.Count == 0)
+                    {
+                        <div class="alert alert-secondary">Sin participantes registrados.</div>
+                    }
+                    else
+                    {
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th>CI</th>
+                                    <th>Nombre</th>
+                                    <th>Rol</th>
+                                    <th>Email</th>
+                                    <th>Tipo</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var participante in participantesReserva)
+                                {
+                                    <tr class="@(participante.sancionado ? "table-warning" : string.Empty)">
+                                        <td>@participante.ci</td>
+                                        <td>@participante.nombre @participante.apellido</td>
+                                        <td>
+                                            <span class="@GetRolBadgeClass(participante.rol)">
+                                                @GetRolEtiqueta(participante.rol)
+                                            </span>
+                                        </td>
+                                        <td>@participante.email</td>
+                                        <td>@participante.tipo_sala_admite</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CerrarParticipantesModal">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (mostrarNuevaReservaModal && salaParaReserva is not null)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Nueva reserva - @salaParaReserva.nombre_sala (@salaParaReserva.tipo_sala)</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarReservaModal" disabled="@guardandoReserva"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <strong>Capacidad:</strong> @salaParaReserva.capacidad |
+                        <strong>Seleccionados:</strong> @ParticipantesTotales / @salaParaReserva.capacidad
+                        <div class="text-muted small">Vos ya estás incluido en la reserva.</div>
+                    </div>
+
+                    <div class="mb-3 d-flex gap-2">
+                        <input type="text" class="form-control" placeholder="Buscar participante"
+                               @bind="busquedaParticipante" @bind:event="oninput" />
+                        <button class="btn btn-outline-secondary" type="button"
+                                @onclick="AplicarBusqueda" disabled="@loadingDisponibles">
+                            Buscar
+                        </button>
+                        <button class="btn btn-outline-secondary" type="button"
+                                @onclick="LimpiarBusqueda" disabled="@loadingDisponibles">
+                            Limpiar
+                        </button>
+                    </div>
+
+                    @if (loadingDisponibles)
+                    {
+                        <div class="alert alert-info">Cargando participantes...</div>
+                    }
+                    else if (!string.IsNullOrEmpty(disponiblesError))
+                    {
+                        <div class="alert alert-danger">@disponiblesError</div>
+                    }
+                    else
+                    {
+                        <div class="participantes-list gestion-participantes-list">
+                            @foreach (var participante in participantesDisponibles)
+                            {
+                                var seleccionado = participantesSeleccionados.Contains(participante.ci);
+                                var restriccion = GetParticipanteRestriccion(participante);
+                                var esUsuario = EsUsuarioActual(participante.ci);
+                                var disabled = restriccion is not null || (CapacidadCompleta && !seleccionado) || esUsuario;
+                                <div class="form-check participante-item @(restriccion is not null ? "texto-muted" : string.Empty)">
+                                    <input class="form-check-input"
+                                           type="checkbox"
+                                           checked="@(seleccionado || esUsuario)"
+                                           disabled="@disabled"
+                                           @onchange="(e) => OnParticipanteToggle(participante, e)" />
+                                    <label class="form-check-label">
+                                        <strong>@participante.nombre @participante.apellido</strong>
+                                        <span class="badge bg-light text-dark ms-1">@participante.tipo_sala_admite</span>
+                                        @if (esUsuario)
+                                        {
+                                            <span class="badge bg-primary ms-1">Vos</span>
+                                        }
+                                        @if (restriccion is not null)
+                                        {
+                                            <span class="badge bg-warning text-dark ms-1">@restriccion</span>
+                                        }
+                                    </label>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(errorReserva))
+                    {
+                        <div class="alert alert-danger mt-3">@errorReserva</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CerrarReservaModal" disabled="@guardandoReserva">
+                        Cancelar
+                    </button>
+                    <button type="button" class="btn btn-primary" @onclick="OnConfirmarReservaClick" disabled="@guardandoReserva">
+                        @(guardandoReserva ? "Guardando..." : "Confirmar")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    bool loadingInit = true;
+    bool loadingSalas;
+    bool loadingParticipantes;
+    bool loadingDisponibles;
+    bool guardandoReserva;
+
+    string? initError;
+    string? salasError;
+    string? participantesError;
+    string? disponiblesError;
+    string? errorReserva;
+
+    List<EdificioDTO> edificios = new();
+    List<TurnoDTO> turnos = new();
+    List<SalaEstado> salas = new();
+    UserInfo? currentUser;
+
+    string? selectedEdificio;
+    string? selectedTurno;
+    DateTime selectedDate = DateTime.Today;
+    string MinimaFechaPermitida => DateTime.Today.ToString("yyyy-MM-dd");
+    bool FiltrosCompletos => !string.IsNullOrWhiteSpace(selectedEdificio) && !string.IsNullOrWhiteSpace(selectedTurno);
+
+    bool mostrarParticipantesModal;
+    SalaEstado? salaSeleccionada;
+    List<ParticipanteReserva> participantesReserva = new();
+
+    bool mostrarNuevaReservaModal;
+    SalaEstado? salaParaReserva;
+    List<ParticipanteDetalle> participantesDisponibles = new();
+    HashSet<string> participantesSeleccionados = new(StringComparer.OrdinalIgnoreCase);
+    string? busquedaParticipante;
+
+    bool mostrarMisReservasModal;
+    bool loadingMisReservas;
+    string? misReservasError;
+    List<ReservaUsuario> misReservas = new();
+    HashSet<int> misReservasAccionesEnProgreso = new();
+
+    bool mostrarGestionReservaModal;
+    bool loadingGestionParticipantes;
+    bool loadingGestionDisponibles;
+    bool guardandoGestionReserva;
+    string? gestionReservaError;
+    ReservaUsuario? reservaEnGestion;
+    List<ParticipanteReserva> participantesGestion = new();
+    List<ParticipanteDetalle> participantesGestionDisponibles = new();
+    HashSet<string> gestionNuevosParticipantes = new(StringComparer.OrdinalIgnoreCase);
+    string? busquedaGestionParticipante;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Auth.EnsureSessionRestoredAsync();
+        if (!Auth.IsAuthenticated)
+            return;
+        await LoadInitAsync();
+    }
+
+    async Task LoadInitAsync()
+    {
+        loadingInit = true;
+        initError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var response = await client.GetFromJsonAsync<ApiResponse<HomeInitPayload>>("/home/init");
+            if (response?.ok != true || response.data is null)
+            {
+                initError = response?.error ?? "No se pudo cargar la información inicial.";
+                return;
+            }
+
+            currentUser = NormalizeUser(response.data.user);
+            edificios = response.data.edificios ?? new();
+            turnos = response.data.turnos ?? new();
+
+            await LoadSalasAsync();
+            await CargarMisReservasAsync();
+            await CargarMisReservasAsync();
+        }
+        catch (Exception ex)
+        {
+            initError = ex.Message;
+        }
+        finally
+        {
+            loadingInit = false;
+            StateHasChanged();
+        }
+    }
+
+    async Task LoadSalasAsync()
+    {
+        if (!FiltrosCompletos)
+        {
+            loadingSalas = false;
+            salasError = null;
+            salas.Clear();
+            StateHasChanged();
+            return;
+        }
+
+        loadingSalas = true;
+        salasError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var url = QueryHelpers.AddQueryString("/home/salas", new Dictionary<string, string?> {
+                ["edificio"] = selectedEdificio,
+                ["fecha"] = selectedDate.ToString("yyyy-MM-dd"),
+                ["id_turno"] = selectedTurno
+            });
+            var response = await client.GetFromJsonAsync<ApiResponse<HomeSalasPayload>>(url);
+            if (response?.ok != true || response.data is null)
+            {
+                salasError = response?.error ?? "No se pudieron obtener las salas.";
+                salas = new();
+                return;
+            }
+
+            salas = response.data.salas ?? new();
+            if (response.data.user is not null)
+                currentUser = NormalizeUser(response.data.user);
+        }
+        catch (Exception ex)
+        {
+            salasError = ex.Message;
+            salas = new();
+        }
+        finally
+        {
+            loadingSalas = false;
+            StateHasChanged();
+        }
+    }
+
+    void AbrirMisReservasModal()
+    {
+        mostrarMisReservasModal = true;
+        misReservasError = null;
+        _ = CargarMisReservasAsync();
+    }
+
+    void CerrarMisReservasModal()
+    {
+        mostrarMisReservasModal = false;
+        misReservasError = null;
+    }
+
+    async Task CargarMisReservasAsync()
+    {
+        loadingMisReservas = true;
+        misReservasError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var response = await client.GetFromJsonAsync<ApiResponse<HomeMisReservasPayload>>("/home/mis-reservas");
+            if (response?.ok != true || response.data is null)
+            {
+                misReservasError = response?.error ?? "No se pudieron obtener tus reservas.";
+                misReservas = new();
+                return;
+            }
+
+            misReservas = response.data.reservas ?? new();
+            SincronizarReservaGestion();
+        }
+        catch (Exception ex)
+        {
+            misReservasError = ex.Message;
+            misReservas = new();
+        }
+        finally
+        {
+            loadingMisReservas = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    static bool EsReservaActiva(ReservaUsuario reserva)
+        => string.Equals(reserva.estado, "activa", StringComparison.OrdinalIgnoreCase);
+
+    static bool EsReservaCancelada(ReservaUsuario reserva)
+        => string.Equals(reserva.estado, "cancelada", StringComparison.OrdinalIgnoreCase);
+
+    static string CapitalizarEstado(string? estado)
+        => string.IsNullOrWhiteSpace(estado)
+            ? "-"
+            : char.ToUpperInvariant(estado![0]) + (estado.Length > 1 ? estado[1..].ToLowerInvariant() : string.Empty);
+
+    static string GetReservaEstadoBadgeClase(ReservaUsuario reserva)
+    {
+        if (reserva.es_pasada)
+            return "bg-secondary";
+        if (EsReservaCancelada(reserva))
+            return "bg-danger";
+        if (EsReservaActiva(reserva))
+            return "bg-success";
+        return "bg-secondary";
+    }
+
+    bool PuedeGestionarReserva(ReservaUsuario reserva)
+        => EsAnfitrionReserva(reserva) && reserva.puede_modificar && !reserva.es_pasada && EsReservaActiva(reserva);
+
+    bool PuedeCancelarReserva(ReservaUsuario reserva)
+        => PuedeGestionarReserva(reserva);
+
+    bool PuedeDarseDeBaja(ReservaUsuario reserva)
+        => !EsAnfitrionReserva(reserva) && reserva.puede_modificar && !reserva.es_pasada && EsReservaActiva(reserva);
+
+    bool EsAnfitrionReserva(ReservaUsuario? reserva)
+        => reserva is not null && string.Equals(reserva.rol_usuario, "anfitrion", StringComparison.OrdinalIgnoreCase);
+
+    bool EsReservaEnGestionAnfitrion => EsAnfitrionReserva(reservaEnGestion);
+
+    string GetReservaFechaTexto(ReservaUsuario reserva)
+        => !string.IsNullOrWhiteSpace(reserva.fecha_legible)
+            ? reserva.fecha_legible!
+            : (string.IsNullOrWhiteSpace(reserva.fecha) ? "-" : reserva.fecha!);
+
+    bool EstaAccionEnProgreso(int idReserva) => misReservasAccionesEnProgreso.Contains(idReserva);
+
+    async Task VerParticipantesReserva(ReservaUsuario reserva)
+    {
+        var sala = new SalaEstado(
+            reserva.nombre_sala,
+            reserva.edificio,
+            reserva.capacidad ?? 0,
+            reserva.tipo_sala ?? "libre",
+            true,
+            reserva.id_reserva,
+            reserva.estado,
+            true,
+            null
+        );
+        await MostrarParticipantesAsync(sala);
+    }
+
+    async Task AbrirGestionReservaAsync(ReservaUsuario reserva)
+    {
+        reservaEnGestion = reserva;
+        mostrarGestionReservaModal = true;
+        gestionReservaError = null;
+        busquedaGestionParticipante = null;
+        gestionNuevosParticipantes.Clear();
+        participantesGestion = new();
+        participantesGestionDisponibles = new();
+        await LoadParticipantesGestionAsync();
+        await LoadDisponiblesGestionAsync();
+    }
+
+    void CerrarGestionReservaModal()
+    {
+        mostrarGestionReservaModal = false;
+        reservaEnGestion = null;
+        gestionReservaError = null;
+        gestionNuevosParticipantes.Clear();
+    }
+
+    async Task LoadParticipantesGestionAsync()
+    {
+        if (reservaEnGestion is null)
+            return;
+
+        loadingGestionParticipantes = true;
+        gestionReservaError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var response = await client.GetFromJsonAsync<ApiResponse<List<ParticipanteReserva>>>($"/home/reservas/{reservaEnGestion.id_reserva}/participantes");
+            if (response?.ok != true || response.data is null)
+            {
+                gestionReservaError = response?.error ?? "No se pudieron obtener los participantes.";
+                participantesGestion = new();
+                return;
+            }
+
+            participantesGestion = response.data;
+            if (reservaEnGestion is not null)
+            {
+                reservaEnGestion = reservaEnGestion with { participantes = participantesGestion.Count };
+            }
+        }
+        catch (Exception ex)
+        {
+            gestionReservaError = ex.Message;
+            participantesGestion = new();
+        }
+        finally
+        {
+            loadingGestionParticipantes = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    async Task LoadDisponiblesGestionAsync(string? consulta = null)
+    {
+        if (reservaEnGestion is null || !EsReservaEnGestionAnfitrion)
+        {
+            gestionReservaError = null;
+            participantesGestionDisponibles = new();
+            loadingGestionDisponibles = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        loadingGestionDisponibles = true;
+        gestionReservaError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            string url = $"/home/reservas/{reservaEnGestion.id_reserva}/participantes-disponibles";
+            if (!string.IsNullOrWhiteSpace(consulta))
+                url = QueryHelpers.AddQueryString(url, "q", consulta);
+
+            var response = await client.GetFromJsonAsync<ApiResponse<List<ParticipanteDetalle>>>(url);
+            if (response?.ok != true)
+            {
+                gestionReservaError = response?.error ?? "No se pudieron traer los participantes disponibles.";
+                participantesGestionDisponibles = new();
+                return;
+            }
+
+            participantesGestionDisponibles = response.data ?? new();
+        }
+        catch (Exception ex)
+        {
+            gestionReservaError = ex.Message;
+            participantesGestionDisponibles = new();
+        }
+        finally
+        {
+            loadingGestionDisponibles = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    int GestionParticipantesActuales => reservaEnGestion?.participantes ?? 0;
+    int GestionTotalSeleccionados => GestionParticipantesActuales + gestionNuevosParticipantes.Count;
+    bool GestionCapacidadCompleta => EsReservaEnGestionAnfitrion && reservaEnGestion?.capacidad is int capacidad && GestionTotalSeleccionados >= capacidad;
+    bool GestionCapacidadSuperada => EsReservaEnGestionAnfitrion && reservaEnGestion?.capacidad is int capacidad && GestionTotalSeleccionados > capacidad;
+    string GestionCuposDisponiblesTexto
+    {
+        get
+        {
+            if (!EsReservaEnGestionAnfitrion)
+                return "-";
+            if (reservaEnGestion?.capacidad is not int capacidad)
+                return "Sin límite";
+            var restantes = Math.Max(0, capacidad - GestionTotalSeleccionados);
+            return restantes.ToString();
+        }
+    }
+
+    string? GetGestionParticipanteRestriccion(ParticipanteDetalle participante)
+    {
+        if (participante.sancionado)
+            return "Suspendido";
+
+        if (reservaEnGestion is null)
+            return null;
+
+        var tipoSala = NormalizeSalaTipo(reservaEnGestion.tipo_sala);
+        var tipoParticipante = NormalizeSalaTipo(participante.tipo_sala_admite);
+
+        if (tipoSala == "docente" && tipoParticipante != "docente")
+            return "Solo docentes";
+        if (tipoSala == "posgrado" && tipoParticipante != "posgrado" && tipoParticipante != "docente")
+            return "Solo posgrado";
+
+        return null;
+    }
+
+    async Task GuardarParticipantesGestionAsync()
+    {
+        if (reservaEnGestion is null || gestionNuevosParticipantes.Count == 0 || !EsReservaEnGestionAnfitrion)
+            return;
+
+        if (GestionCapacidadSuperada)
+        {
+            gestionReservaError = "La selección supera la capacidad de la sala.";
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        guardandoGestionReserva = true;
+        gestionReservaError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var payload = new { participantes = gestionNuevosParticipantes.ToList() };
+            var response = await client.PostAsJsonAsync($"/home/reservas/{reservaEnGestion.id_reserva}/participantes", payload);
+            var contenido = await response.Content.ReadFromJsonAsync<ApiResponse<HomeReservaParticipantesResponse>>();
+            if (!response.IsSuccessStatusCode || contenido?.ok != true || contenido.data is null)
+            {
+                gestionReservaError = contenido?.error ?? "No se pudo actualizar la reserva.";
+                return;
+            }
+
+            gestionNuevosParticipantes.Clear();
+            await LoadParticipantesGestionAsync();
+            await LoadDisponiblesGestionAsync();
+            await CargarMisReservasAsync();
+        }
+        catch (Exception ex)
+        {
+            gestionReservaError = ex.Message;
+        }
+        finally
+        {
+            guardandoGestionReserva = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    async Task OnGestionBusquedaChanged(ChangeEventArgs args)
+    {
+        if (!EsReservaEnGestionAnfitrion)
+            return;
+        busquedaGestionParticipante = args.Value?.ToString();
+        await LoadDisponiblesGestionAsync(string.IsNullOrWhiteSpace(busquedaGestionParticipante) ? null : busquedaGestionParticipante);
+    }
+
+    IEnumerable<ParticipanteDetalle> ParticipantesGestionDisponiblesOrdenados =>
+        participantesGestionDisponibles
+            .OrderBy(p => p.apellido)
+            .ThenBy(p => p.nombre)
+            .ThenBy(p => p.ci)
+            .ToList();
+
+    IEnumerable<string> GestionNuevosParticipantesOrdenados =>
+        gestionNuevosParticipantes
+            .OrderBy(ci => GetParticipanteGestionNombre(ci), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(ci => ci, StringComparer.OrdinalIgnoreCase);
+
+    IEnumerable<ParticipanteDetalle> ParticipantesGestionDropdown =>
+        ParticipantesGestionDisponiblesOrdenados
+            .Where(p => !gestionNuevosParticipantes.Contains(p.ci))
+            .Where(p => !ParticipanteYaRegistrado(p.ci))
+            .Where(p => CoincideConBusqueda(p, busquedaGestionParticipante))
+            .ToList();
+
+    static bool CoincideConBusqueda(ParticipanteDetalle participante, string? filtro)
+    {
+        if (string.IsNullOrWhiteSpace(filtro))
+            return true;
+        return ContieneTexto(participante.nombre, filtro)
+               || ContieneTexto(participante.apellido, filtro)
+               || ContieneTexto(participante.ci, filtro)
+               || ContieneTexto(participante.email, filtro);
+    }
+
+    static bool ContieneTexto(string? valor, string filtro)
+        => !string.IsNullOrWhiteSpace(valor)
+           && valor.IndexOf(filtro, StringComparison.OrdinalIgnoreCase) >= 0;
+
+    bool ParticipanteYaRegistrado(string ci)
+        => participantesGestion.Any(p => string.Equals(p.ci, ci, StringComparison.OrdinalIgnoreCase));
+
+    string GetParticipanteGestionNombre(string ci)
+    {
+        var actual = participantesGestion.FirstOrDefault(p => string.Equals(p.ci, ci, StringComparison.OrdinalIgnoreCase));
+        if (actual is not null)
+            return $"{actual.nombre} {actual.apellido} ({actual.ci})";
+
+        var disponible = participantesGestionDisponibles.FirstOrDefault(p => string.Equals(p.ci, ci, StringComparison.OrdinalIgnoreCase));
+        if (disponible is not null)
+            return $"{disponible.nombre} {disponible.apellido} ({disponible.ci})";
+
+        return ci;
+    }
+
+    void RemoverParticipanteGestionSeleccion(string ci)
+    {
+        if (string.IsNullOrWhiteSpace(ci))
+            return;
+        gestionNuevosParticipantes.Remove(ci);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    void AgregarParticipanteGestionDesdeLista(ParticipanteDetalle participante)
+    {
+        if (reservaEnGestion is null || !EsReservaEnGestionAnfitrion)
+            return;
+
+        var restriccion = GetGestionParticipanteRestriccion(participante);
+        if (!string.IsNullOrEmpty(restriccion))
+        {
+            gestionReservaError = restriccion;
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (GestionCapacidadCompleta)
+        {
+            gestionReservaError = "No quedan cupos disponibles.";
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        gestionReservaError = null;
+        gestionNuevosParticipantes.Add(participante.ci);
+        busquedaGestionParticipante = null;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    async Task QuitarParticipanteGestionAsync(ParticipanteReserva participante)
+    {
+        if (reservaEnGestion is null || !EsReservaEnGestionAnfitrion)
+            return;
+        if (string.Equals(participante.rol, "anfitrion", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        guardandoGestionReserva = true;
+        gestionReservaError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var response = await client.DeleteAsync($"/home/reservas/{reservaEnGestion.id_reserva}/participantes/{participante.ci}");
+            var contenido = await response.Content.ReadFromJsonAsync<ApiResponse<object>>();
+            if (!response.IsSuccessStatusCode || contenido?.ok != true)
+            {
+                gestionReservaError = contenido?.error ?? "No se pudo quitar al participante.";
+                return;
+            }
+
+            await LoadParticipantesGestionAsync();
+            await LoadDisponiblesGestionAsync();
+            await CargarMisReservasAsync();
+        }
+        catch (Exception ex)
+        {
+            gestionReservaError = ex.Message;
+        }
+        finally
+        {
+            guardandoGestionReserva = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    async Task<bool> ConfirmarBajaAsync(ReservaUsuario reserva)
+    {
+        if (JS is null)
+            return true;
+
+        var mensaje = $"¿Seguro que querés darte de baja de la reserva '{reserva.nombre_sala}' del {GetReservaFechaTexto(reserva)}? " +
+                      "Esta acción no se puede deshacer.";
+        try
+        {
+            return await JS.InvokeAsync<bool>("confirm", mensaje);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    async Task<bool> ConfirmarCancelacionAsync(ReservaUsuario reserva)
+    {
+        if (JS is null)
+            return true;
+
+        var mensaje = $"¿Seguro que querés cancelar la reserva '{reserva.nombre_sala}' del {GetReservaFechaTexto(reserva)}? " +
+                      "Todos los participantes serán removidos.";
+        try
+        {
+            return await JS.InvokeAsync<bool>("confirm", mensaje);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    async Task DarDeBajaReservaAsync(ReservaUsuario reserva)
+    {
+        if (!await ConfirmarBajaAsync(reserva))
+            return;
+
+        misReservasAccionesEnProgreso.Add(reserva.id_reserva);
+        misReservasError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var response = await client.DeleteAsync($"/home/reservas/{reserva.id_reserva}/baja");
+            var contenido = await response.Content.ReadFromJsonAsync<ApiResponse<BajaReservaResponse>>();
+            if (!response.IsSuccessStatusCode || contenido?.ok != true)
+            {
+                misReservasError = contenido?.error ?? "No se pudo procesar la baja.";
+                return;
+            }
+
+            if (reservaEnGestion?.id_reserva == reserva.id_reserva)
+            {
+                CerrarGestionReservaModal();
+            }
+
+            await CargarMisReservasAsync();
+            await LoadSalasAsync();
+        }
+        catch (Exception ex)
+        {
+            misReservasError = ex.Message;
+        }
+        finally
+        {
+            misReservasAccionesEnProgreso.Remove(reserva.id_reserva);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    async Task CancelarReservaAsync(ReservaUsuario reserva)
+    {
+        if (!await ConfirmarCancelacionAsync(reserva))
+            return;
+
+        misReservasAccionesEnProgreso.Add(reserva.id_reserva);
+        misReservasError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var response = await client.PostAsync($"/home/reservas/{reserva.id_reserva}/cancelar", null);
+            var contenido = await response.Content.ReadFromJsonAsync<ApiResponse<object>>();
+            if (!response.IsSuccessStatusCode || contenido?.ok != true)
+            {
+                misReservasError = contenido?.error ?? "No se pudo cancelar la reserva.";
+                return;
+            }
+
+            if (reservaEnGestion?.id_reserva == reserva.id_reserva)
+            {
+                CerrarGestionReservaModal();
+            }
+
+            await CargarMisReservasAsync();
+            await LoadSalasAsync();
+        }
+        catch (Exception ex)
+        {
+            misReservasError = ex.Message;
+        }
+        finally
+        {
+            misReservasAccionesEnProgreso.Remove(reserva.id_reserva);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    void SincronizarReservaGestion()
+    {
+        if (reservaEnGestion is null)
+            return;
+
+        var actualizada = misReservas.FirstOrDefault(r => r.id_reserva == reservaEnGestion.id_reserva);
+        if (actualizada is not null)
+            reservaEnGestion = actualizada;
+    }
+
+    void OnFiltrosActualizados()
+    {
+        if (selectedDate < DateTime.Today)
+            selectedDate = DateTime.Today;
+        _ = LoadSalasAsync();
+    }
+
+    async void OnSalaClick(SalaEstado sala)
+    {
+        if (sala.reservada && sala.id_reserva.HasValue)
+        {
+            var reservaUsuario = ObtenerReservaUsuario(sala.id_reserva);
+            if (reservaUsuario is not null && EsAnfitrionReserva(reservaUsuario))
+            {
+                await AbrirGestionReservaAsync(reservaUsuario);
+                return;
+            }
+            await MostrarParticipantesAsync(sala);
+            return;
+        }
+
+        if (!sala.reservada && sala.user_puede_reservar && currentUser?.sancionado != true)
+        {
+            await AbrirReservaModalAsync(sala);
+        }
+    }
+
+    Task OnSalaGestionarClick(ReservaUsuario reserva)
+        => AbrirGestionReservaAsync(reserva);
+
+    Task OnSalaCancelarClick(ReservaUsuario reserva)
+        => CancelarReservaAsync(reserva);
+
+    async Task MostrarParticipantesAsync(SalaEstado sala)
+    {
+        salaSeleccionada = sala;
+        mostrarParticipantesModal = true;
+        participantesError = null;
+        participantesReserva = new();
+        loadingParticipantes = true;
+        try
+        {
+            if (!sala.id_reserva.HasValue)
+            {
+                participantesError = "No se encontró la reserva seleccionada.";
+                return;
+            }
+
+            var client = HttpFactory.CreateClient("backend");
+            var response = await client.GetFromJsonAsync<ApiResponse<List<ParticipanteReserva>>>($"/home/reservas/{sala.id_reserva.Value}/participantes");
+            if (response?.ok != true || response.data is null)
+            {
+                participantesError = response?.error ?? "No se pudieron obtener los participantes.";
+                return;
+            }
+
+            participantesReserva = response.data;
+        }
+        catch (Exception ex)
+        {
+            participantesError = ex.Message;
+        }
+        finally
+        {
+            loadingParticipantes = false;
+            StateHasChanged();
+        }
+    }
+
+    void CerrarParticipantesModal()
+    {
+        mostrarParticipantesModal = false;
+        participantesReserva = new();
+        participantesError = null;
+    }
+
+    async Task AbrirReservaModalAsync(SalaEstado sala)
+    {
+        salaParaReserva = sala;
+        mostrarNuevaReservaModal = true;
+        errorReserva = null;
+        participantesSeleccionados.Clear();
+        busquedaParticipante = null;
+
+        if (currentUser?.ci is not null)
+            participantesSeleccionados.Add(currentUser.ci);
+
+        await CargarParticipantesDisponiblesAsync();
+    }
+
+    void CerrarReservaModal()
+    {
+        mostrarNuevaReservaModal = false;
+        salaParaReserva = null;
+        errorReserva = null;
+    }
+
+    async Task CargarParticipantesDisponiblesAsync(string? consulta = null)
+    {
+        loadingDisponibles = true;
+        disponiblesError = null;
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            string url = "/home/participantes";
+            if (!string.IsNullOrWhiteSpace(consulta))
+            {
+                url = QueryHelpers.AddQueryString(url, "q", consulta);
+            }
+
+            var response = await client.GetFromJsonAsync<ApiResponse<ParticipantesPayload>>(url);
+            if (response?.ok != true || response.data is null)
+            {
+                disponiblesError = response?.error ?? "No se pudieron obtener los participantes.";
+                participantesDisponibles = new();
+                return;
+            }
+
+            participantesDisponibles = response.data.participantes ?? new();
+            if (response.data.user_ci is not null)
+                participantesSeleccionados.Add(response.data.user_ci);
+        }
+        catch (Exception ex)
+        {
+            disponiblesError = ex.Message;
+            participantesDisponibles = new();
+        }
+        finally
+        {
+            loadingDisponibles = false;
+            StateHasChanged();
+        }
+    }
+
+    void OnParticipanteToggle(ParticipanteDetalle participante, ChangeEventArgs args)
+    {
+        var esUsuario = EsUsuarioActual(participante.ci);
+        if (esUsuario)
+            return;
+
+        bool valor = args.Value switch
+        {
+            bool b => b,
+            string s when string.Equals(s, "true", StringComparison.OrdinalIgnoreCase) => true,
+            _ => false
+        };
+
+        if (valor)
+        {
+            if (!participantesSeleccionados.Contains(participante.ci) && !CapacidadCompleta)
+                participantesSeleccionados.Add(participante.ci);
+        }
+        else
+        {
+            participantesSeleccionados.Remove(participante.ci);
+        }
+
+        StateHasChanged();
+    }
+
+    async Task OnConfirmarReservaClick()
+    {
+        await ConfirmarReservaAsync();
+    }
+
+    async Task ConfirmarReservaAsync()
+    {
+        if (salaParaReserva is null)
+            return;
+
+        if (CapacidadSuperada)
+        {
+            errorReserva = "La selección supera la capacidad de la sala.";
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (!int.TryParse(selectedTurno, out var turnoId) || turnoId <= 0)
+        {
+            errorReserva = "Debe seleccionar un turno válido.";
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        guardandoReserva = true;
+        errorReserva = null;
+        await InvokeAsync(StateHasChanged);
+
+        var fechaSeleccionada = selectedDate.ToString("yyyy-MM-dd");
+
+        try
+        {
+            var client = HttpFactory.CreateClient("backend");
+            var participantesARegistrar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (!string.IsNullOrWhiteSpace(currentUser?.ci))
+                participantesARegistrar.Add(currentUser.ci);
+
+            foreach (var ci in participantesSeleccionados)
+            {
+                if (!string.IsNullOrWhiteSpace(ci))
+                    participantesARegistrar.Add(ci);
+            }
+
+            var payload = new
+            {
+                nombre_sala = salaParaReserva.nombre_sala,
+                edificio = salaParaReserva.edificio,
+                fecha = fechaSeleccionada,
+                id_turno = turnoId,
+                participantes = participantesARegistrar.ToList()
+            };
+
+            var response = await client.PostAsJsonAsync("/home/reservas", payload);
+            var contenido = await response.Content.ReadFromJsonAsync<ApiResponse<HomeReservaResponse>>();
+            if (!response.IsSuccessStatusCode || contenido?.ok != true || contenido.data is null)
+            {
+                errorReserva = contenido?.error ?? "No se pudo crear la reserva.";
+                return;
+            }
+
+            mostrarNuevaReservaModal = false;
+            salaParaReserva = null;
+            participantesSeleccionados.Clear();
+            await LoadSalasAsync();
+            await CargarMisReservasAsync();
+        }
+        catch (Exception ex)
+        {
+            errorReserva = ex.Message;
+        }
+        finally
+        {
+            guardandoReserva = false;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    void AplicarBusqueda()
+    {
+        _ = CargarParticipantesDisponiblesAsync(string.IsNullOrWhiteSpace(busquedaParticipante) ? null : busquedaParticipante);
+    }
+
+    void LimpiarBusqueda()
+    {
+        busquedaParticipante = null;
+        _ = CargarParticipantesDisponiblesAsync();
+    }
+
+    string GetSalaCss(SalaEstado sala)
+    {
+        if (sala.reservada)
+            return "sala-card estado-reservada";
+        if (!sala.user_puede_reservar)
+            return "sala-card estado-bloqueada";
+        return "sala-card estado-disponible";
+    }
+
+    string GetSalaDisponibilidadLabel(SalaEstado sala)
+    {
+        if (sala.reservada)
+            return !string.IsNullOrWhiteSpace(sala.estado_reserva)
+                ? CapitalizarEstado(sala.estado_reserva)
+                : "Reservada";
+        if (!sala.user_puede_reservar)
+            return "No disponible";
+        return "Disponible";
+    }
+
+    string GetSalaStatusIconClass(SalaEstado sala)
+    {
+        var baseClass = "sala-status badge ";
+        if (sala.reservada)
+            return baseClass + "bg-danger";
+        if (!sala.user_puede_reservar)
+            return baseClass + "bg-dark";
+        return baseClass + "bg-success";
+    }
+
+    string? GetSalaRestriccionMensaje(SalaEstado sala)
+    {
+        if (sala.reservada || sala.user_puede_reservar)
+            return null;
+        return sala.motivo_restriccion switch
+        {
+            "turno_finalizado" => "El turno ya finalizó.",
+            "requiere_docente" => "Solo habilitada para docentes.",
+            "requiere_posgrado" => "Solo habilitada para posgrado o docentes.",
+            "suspendido" => "No disponible por suspensión vigente.",
+            "sin_participante" => "No se encontró el participante actual.",
+            _ => sala.motivo_restriccion?.Replace("_", " ")
+        };
+    }
+
+    ReservaUsuario? ObtenerReservaUsuario(int? idReserva)
+        => idReserva.HasValue
+            ? misReservas.FirstOrDefault(r => r.id_reserva == idReserva.Value)
+            : null;
+
+    string? GetParticipanteRestriccion(ParticipanteDetalle participante)
+    {
+        if (participante.sancionado)
+            return "Suspendido";
+
+        if (salaParaReserva is null)
+            return null;
+
+        var tipoSala = NormalizeSalaTipo(salaParaReserva.tipo_sala);
+        var tipoParticipante = NormalizeSalaTipo(participante.tipo_sala_admite);
+
+        if (tipoSala == "docente" && tipoParticipante != "docente")
+            return "Solo docentes";
+        if (tipoSala == "posgrado" && tipoParticipante != "posgrado" && tipoParticipante != "docente")
+            return "Solo posgrado";
+
+        return null;
+    }
+
+    string GetRolEtiqueta(string? rol)
+        => string.Equals(rol, "anfitrion", StringComparison.OrdinalIgnoreCase) ? "Anfitrión" : "Participante";
+
+    string GetRolBadgeClass(string? rol)
+        => string.Equals(rol, "anfitrion", StringComparison.OrdinalIgnoreCase)
+            ? "badge bg-primary"
+            : "badge bg-light text-dark border";
+
+    bool EsUsuarioActual(string? ci)
+        => !string.IsNullOrWhiteSpace(ci) && string.Equals(ci, currentUser?.ci, StringComparison.OrdinalIgnoreCase);
+
+    int ParticipantesTotales => participantesSeleccionados.Count > 0
+        ? participantesSeleccionados.Count
+        : (currentUser is null ? 0 : 1);
+
+    bool CapacidadSuperada => salaParaReserva is not null && ParticipantesTotales > salaParaReserva.capacidad;
+    bool CapacidadCompleta => salaParaReserva is not null && ParticipantesTotales >= salaParaReserva.capacidad;
+
+    static string NormalizeSalaTipo(string? valor)
+        => string.IsNullOrWhiteSpace(valor) ? "libre" : valor.Trim().ToLowerInvariant();
+
+    static UserInfo NormalizeUser(UserInfo user)
+        => user with
+        {
+            sancionado = user.sancionado,
+            tipo_sala_admite = NormalizeSalaTipo(user.tipo_sala_admite)
+        };
+
+    record ApiResponse<T>(bool ok, T? data, string? error, Meta? meta);
+    record Meta(int? count, int? edificios, int? turnos);
+    record HomeInitPayload(UserInfo user, List<EdificioDTO> edificios, List<TurnoDTO> turnos);
+    record HomeSalasPayload(List<SalaEstado> salas, UserInfo user);
+    record ParticipantesPayload(List<ParticipanteDetalle> participantes, string? user_ci);
+    record HomeReservaResponse(int id_reserva, List<string> participantes);
+    record HomeMisReservasPayload(List<ReservaUsuario> reservas);
+    record HomeReservaParticipantesResponse(int id_reserva, List<string> agregados, int total_participantes);
+    record BajaReservaResponse(int id_reserva, string participante_eliminado, bool reserva_cancelada);
+
+    public record UserInfo(string? ci, string? nombre, string? apellido, string? email, bool sancionado, string? tipo_sala_admite);
+    public record EdificioDTO(string nombre_edificio, string? direccion, string? departamento);
+    public record TurnoDTO(int id_turno, string hora_inicio, string hora_fin);
+    public record SalaEstado(string nombre_sala, string edificio, int capacidad, string tipo_sala, bool reservada, int? id_reserva, string? estado_reserva, bool user_puede_reservar, string? motivo_restriccion);
+    public record ParticipanteReserva(
+        string ci,
+        string nombre,
+        string apellido,
+        string email,
+        bool asistencia,
+        bool sancionado,
+        string? tipo_sala_admite,
+        string rol = "participante",
+        DateTime? fecha_solicitud_reserva = null
+    );
+    public record ParticipanteDetalle(string ci, string nombre, string apellido, string email, bool sancionado, string? tipo_sala_admite);
+    public record ReservaUsuario(
+        int id_reserva,
+        string nombre_sala,
+        string edificio,
+        string? fecha,
+        string? fecha_legible,
+        string hora_inicio,
+        string hora_fin,
+        string estado,
+        int? capacidad,
+        string? tipo_sala,
+        int participantes,
+        bool es_pasada,
+        bool puede_modificar,
+        string rol_usuario = "participante"
+    );
+}

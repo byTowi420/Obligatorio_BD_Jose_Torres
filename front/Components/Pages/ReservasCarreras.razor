@@ -1,3 +1,5 @@
+@* @file Components/Pages/ReservasCarreras.razor
+   @brief Reporte analitico de reservas agrupadas por carrera y facultad. *@
 @page "/Reservas/Carreras"
 @using Microsoft.AspNetCore.WebUtilities
 @inject IHttpClientFactory HttpFactory
@@ -62,8 +64,14 @@ else
 }
 
 @code {
+    /// <summary>
+    /// Resultado de reservas agrupadas por programa y facultad.
+    /// </summary>
     public record CarreraDTO(string nombre_programa, string facultad, int reservas);
 
+    /// <summary>
+    /// Envelope generico del backend.
+    /// </summary>
     public class ApiResp<T>
     {
         public bool ok { get; set; }
@@ -71,6 +79,9 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
+    /// <summary>
+    /// Metadata basica con el total de filas.
+    /// </summary>
     public class Meta { public int count { get; set; } }
 
     bool loading = true;
@@ -78,9 +89,18 @@ else
     List<CarreraDTO> datos = new();
 
     // Ordenamiento
+    /// <summary>
+    /// Estado del ordenamiento de la tabla.
+    /// </summary>
     SortState sort = new(nameof(CarreraDTO.reservas), false);
+    /// <summary>
+    /// Re-renderiza el listado al cambiar la columna de orden.
+    /// </summary>
     void OnSortToggle(string _) { StateHasChanged(); }
 
+    /// <summary>
+    /// Devuelve la lista ordenada segun la columna activa.
+    /// </summary>
     List<CarreraDTO> DatosOrdenados
     {
         get
@@ -106,6 +126,9 @@ else
     string? nombrePrograma;
     string? facultad;
 
+    /// <summary>
+    /// Carga inicial sin filtros.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         // Sin fechas predefinidas
@@ -114,6 +137,9 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Valida filtros y solicita nuevamente los datos.
+    /// </summary>
     async Task Buscar()
     {
         error = null;
@@ -127,11 +153,17 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Handler del submit del formulario.
+    /// </summary>
     async Task OnSubmitBuscar()
     {
         await Buscar();
     }
 
+    /// <summary>
+    /// Limpia filtros y restablece el limite por defecto.
+    /// </summary>
     void Resetear()
     {
         // Limpiar filtros sin fechas predefinidas
@@ -144,6 +176,9 @@ else
         _ = CargarAsync();
     }
 
+    /// <summary>
+    /// Llama a /reservas/carreras con los filtros vigentes.
+    /// </summary>
     async Task CargarAsync()
     {
         loading = true;

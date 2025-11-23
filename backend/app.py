@@ -1,50 +1,48 @@
-# app.py
+"""@file app.py
+@brief Punto neuralgico del backend Flask y orquestador del dominio de reservas.
+
+Configura la aplicacion, inicializa threads de mantenimiento, encapsula las
+herramientas de autenticacion/token, normaliza entidades del dominio e
+inyecta todas las rutas (reservas, salas, sanciones, participantes y turnos).
+Cada helper y endpoint expuesto por Flask depende de este archivo, de modo que
+Doxygen usa los docstrings siguientes como referencia tecnica.
+"""
 from flask import Flask, jsonify, request, g    # Flask para rutas y JSON
-from datetime import datetime, timedelta
-from math import ceil
+from datetime import datetime, timedelta, date, time
+from decimal import Decimal
 from uuid import uuid4
+from threading import Event, Thread
 import base64
 import hashlib
 import hmac
 import os
-from Queries import (
-    query_top_salas_reservadas, crear_reserva, query_turnos_demandados,
-    query_promedio_participantes_salas, query_historial_reservas_participante,
-    query_top_turnos_salas, query_reservas_carrera_facultad,
-    query_salas_porcentaje_ocupacion, query_reservas_asistencias_rol_tipo,
-    query_sanciones_rol_tipo, query_reservas_ratio_uso, query_participantes_top,
-    query_historial_sanciones_participante, query_historial_reservas_participante_total,
-    query_historial_sanciones_participante_total
-)
-from ABM_Queries import (
-    query_listar_salas, query_obtener_sala, query_crear_sala,
-    query_actualizar_sala, query_eliminar_sala, query_listar_edificios,
-    query_edificio_existe,
-    query_listar_reservas, query_obtener_reserva, query_crear_reserva_abm,
-    query_actualizar_reserva, query_eliminar_reserva, query_listar_turnos,
-    query_sala_existe, query_turno_existe, query_listar_participantes_reserva,
-    query_agregar_participante_reserva, query_eliminar_participante_reserva,
-    query_actualizar_asistencia, query_listar_participantes_disponibles,
-    query_listar_salas_disponibles,
-    query_listar_participantes_abm, query_obtener_participante, query_crear_participante,
-    query_actualizar_participante, query_eliminar_participante, query_login_obtener,
-    query_listar_sanciones_abm, query_obtener_sancion, query_crear_sancion,
-    query_actualizar_sancion, query_eliminar_sancion, query_participante_existe,
-    query_listar_participantes_dropdown, query_participante_sancionado,
-    query_obtener_participantes_reserva, query_obtener_estado_reserva,
-    query_listar_turnos_disponibles, query_listar_reservas_total,
-    query_listar_sanciones_abm_total
-)
+from types import SimpleNamespace
+
+from Queries_participantes import query_login_obtener, query_participante_por_correo
+from Queries_reservas import query_finalizar_reservas_vencidas, query_obtener_reserva_participante
+
+from Routes_participantes import register_participantes_routes
+from Routes_reservas import register_reservas_routes
+from Routes_salas import register_salas_routes
+from Routes_sanciones import register_sanciones_routes
+from Routes_turnos import register_turnos_routes
 
 # ↑ Importo las funciones que hablan con la BD
 
 app = Flask(__name__)                         # Creo la app web
 
+FINALIZAR_RESERVAS_STOP_EVENT = Event()
+FINALIZAR_RESERVAS_THREAD: Thread | None = None
+FINALIZAR_RESERVAS_STARTED = False
 
+
+# === TTL y configuración inicial ============================================
+# Se calcula cuánto duran los tokens/sesiones y se disparan los procesos que
+# dejan al servidor “caliente” (job de reservas vencidas + thread asociado).
 def _load_token_ttl() -> timedelta:
     """
-    Resolve token lifetime from environment variables.
-    Prefers seconds, then hours, then days. Defaults to ~10 years.
+    @brief Calcula la duracion de los tokens leyendo la familia de variables TOKEN_TTL_*.
+    @return timedelta Ventana de validez que se reutiliza al crear tokens y sesiones.
     """
     def _parse_positive(value: str) -> float | None:
         try:
@@ -72,75 +70,454 @@ def _load_token_ttl() -> timedelta:
 
 
 TOKEN_TTL = _load_token_ttl()
+
+
+def _setup_background_jobs():
+    """
+    @brief Arranca el job de finalizacion de reservas si aun no corrio en este proceso.
+    @details Llama una vez a finalize_expired_reservations y asegura que el thread daemon quede en ejecucion.
+    """
+    global FINALIZAR_RESERVAS_STARTED
+    if FINALIZAR_RESERVAS_STARTED:
+        return
+    finalize_expired_reservations()
+    _ensure_finalizer_thread()
+    FINALIZAR_RESERVAS_STARTED = True
+
+
+@app.before_request
+def _ensure_background_jobs():
+    """
+    @brief Hook before_request que garantiza que los workers diferidos sigan activos.
+    @return None El control vuelve inmediatamente cuando el worker ya estaba vivo.
+    """
+    # Cada request garantiza que el job de “finalizar reservas” siga activo.
+    _setup_background_jobs()
+
 TOKEN_SECRET = os.environ.get("TOKEN_SECRET", "dev-secret-key").encode("utf-8")
 _PUBLIC_PATHS = {"/auth/login", "/auth/logout"}
+ROLE_ADMIN = "admin"
+ROLE_BI = "bi"
+ROLE_USER = "user"
+_ALLOWED_ROLES = {ROLE_ADMIN, ROLE_BI, ROLE_USER}
+_REPORT_PREFIXES = (
+    "/salas/top",
+    "/salas/promedio-participantes",
+    "/reservas/top-turnos",
+    "/reservas/carreras",
+    "/salas/edificios",
+    "/reservas/rol-tipo",
+    "/sanciones/rol-tipo",
+    "/reservas/ratio-uso",
+    "/participantes/top",
+    "/participantes/historial-reservas",
+    "/salas/top-turnos",
+    "/sanciones/historial",
+)
+_ALWAYS_ALLOWED_AUTH_PATHS = {"/auth/me"}
 
 SESSION_TTL = timedelta(days=3650)
 _SESSION_STORE: dict[str, dict[str, datetime | str]] = {}
 
 
+# === Sesiones en memoria =====================================================
+# Guarda quién está autenticado (cookie AUTH_SESSION) y renueva expiraciones.
+def _normalize_role(role: str | None) -> str:
+    """
+    @brief Normaliza el rol recibido y lo restringe al conjunto permitido (user/bi/admin).
+    @param role Cadena proveniente del token o de la BD.
+    @return str Rol sanitizado; default user cuando no coincide.
+    """
+    if not role:
+        return ROLE_USER
+    normalized = str(role).strip().lower()
+    return normalized if normalized in _ALLOWED_ROLES else ROLE_USER
+
+
 def _cleanup_sessions():
+    """
+    @brief Recorre el cache en memoria y elimina las sesiones cuyo TTL expiro.
+    @details Evita fugas de memoria al limpiar _SESSION_STORE en cada acceso.
+    """
     now = datetime.utcnow()
     expired = [sid for sid, entry in _SESSION_STORE.items() if entry["expires"] < now]
     for sid in expired:
         _SESSION_STORE.pop(sid, None)
 
 
-def _create_session(email: str) -> str:
+def _create_session(email: str, role: str) -> str:
+    """
+    @brief Registra una nueva sesion efimera asociada al email autenticado.
+    @param email Correo que identifica al usuario.
+    @param role Rol normalizado que se mantiene en memoria.
+    @return str Identificador aleatorio que luego se devuelve como cookie AUTH_SESSION.
+    """
     _cleanup_sessions()
     session_id = uuid4().hex
     _SESSION_STORE[session_id] = {
         "email": email,
+        "role": _normalize_role(role),
         "expires": datetime.utcnow() + SESSION_TTL
     }
     return session_id
 
 
-def _get_session_email(session_id: str | None) -> str | None:
+def _get_session_user(session_id: str | None) -> tuple[str | None, str | None]:
+    """
+    @brief Recupera la sesion del cache y renueva su expiracion cuando sigue vigente.
+    @param session_id Identificador de sesion proveniente de la cookie.
+    @return tuple[str | None, str | None] Email y rol activo o None cuando la sesion no existe.
+    """
     if not session_id:
-        return None
+        return None, None
     entry = _SESSION_STORE.get(session_id)
     if not entry:
-        return None
+        return None, None
     if entry["expires"] < datetime.utcnow():
         _SESSION_STORE.pop(session_id, None)
-        return None
+        return None, None
     entry["expires"] = datetime.utcnow() + SESSION_TTL
-    return str(entry["email"])
+    email = entry.get("email")
+    if not email:
+        return None, None
+    return str(email), _normalize_role(entry.get("role"))
 
 
 def _invalidate_session(session_id: str | None):
+    """
+    @brief Elimina del cache la sesion apuntada por el identificador suministrado.
+    @param session_id Puede ser None sin provocar efectos secundarios.
+    """
     if not session_id:
         return
     _SESSION_STORE.pop(session_id, None)
 
 
-def _generate_token(email: str) -> str:
+# === Helpers de dominio y normalización =====================================
+# Todo lo relacionado a reservas/participantes pasa primero por aquí:
+#   * coerción de fechas/horarios/booleanos
+#   * reglas para saber si un participante puede usar una sala
+#   * detección de reservas vencidas o en curso
+#   * generación/parsing de tokens HMAC
+def _normalize_sala_tipo(value: str | None) -> str:
+    """
+    @brief Homogeneiza los tipos de sala (docente/posgrado/libre) y remueve espacios.
+    @param value Valor original proveniente de la BD o del request.
+    @return str Tipo normalizado en minusculas.
+    """
+    if not value:
+        return "libre"
+    return str(value).strip().lower()
+
+
+def _normalize_participant_record(record: dict[str, object] | None) -> dict[str, object] | None:
+    """
+    @brief Clona el registro de participante y normaliza campos booleanos y de rol.
+    @param record Dict obtenido desde la capa de queries.
+    @return dict[str, object] Registro limpio listo para exponer por JSON.
+    """
+    if not record:
+        return None
+    normalized = dict(record)
+    normalized["sancionado"] = _coerce_bool(record.get("sancionado"))
+    normalized["tipo_sala_admite"] = _normalize_sala_tipo(record.get("tipo_sala_admite"))
+    if "asistencia" in normalized:
+        normalized["asistencia"] = _coerce_bool(normalized.get("asistencia"))
+    if "rol" in normalized:
+        normalized["rol"] = _normalize_reservation_role(normalized.get("rol"))
+    normalized.pop("es_docente", None)
+    normalized.pop("es_posgrado", None)
+    return normalized
+
+
+def _normalize_reservation_role(role: str | None) -> str:
+    """
+    @brief Restringe el rol dentro de una reserva a anfitrion o participante.
+    @param role Cadena recibida desde la BD.
+    @return str Rol aceptado por las reglas del dominio.
+    """
+    if not role:
+        return "participante"
+    normalized = str(role).strip().lower()
+    return normalized if normalized in {"anfitrion", "participante"} else "participante"
+
+
+def _coerce_date(value) -> date | None:
+    """
+    @brief Convierte distintos tipos (date, datetime, str) en un objeto date.
+    @param value Entrada flexible (string ISO, datetime, etc.).
+    @return date | None Valor parseado o None si no fue posible.
+    """
+    if isinstance(value, date):
+        return value
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, str):
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(value, fmt).date()
+            except ValueError:
+                continue
+    return None
+
+
+def _coerce_time(value) -> time | None:
+    """
+    @brief Convierte horarios declarados como str/time en objetos time.
+    @param value Hora en texto o tipo nativo.
+    @return time | None Hora normalizada cuando se pudo interpretar.
+    """
+    if isinstance(value, time):
+        return value
+    if isinstance(value, str):
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                return datetime.strptime(value, fmt).time()
+            except ValueError:
+                continue
+    return None
+
+
+def _reservation_window(fecha_value, hora_inicio_value, hora_fin_value):
+    """
+    @brief Calcula el rango datetime completo de una reserva combinando fecha y horarios.
+    @param fecha_value Fecha en cualquiera de los formatos aceptados.
+    @param hora_inicio_value Hora declarada para el inicio.
+    @param hora_fin_value Hora declarada para el fin (se usa el inicio como fallback).
+    @return tuple[datetime | None, datetime | None] Tupla (inicio, fin) normalizada.
+    """
+    fecha = _coerce_date(fecha_value)
+    inicio = _coerce_time(hora_inicio_value)
+    fin = _coerce_time(hora_fin_value) or inicio
+    if not fecha or not inicio:
+        return None, None
+    start_dt = datetime.combine(fecha, inicio)
+    end_dt = datetime.combine(fecha, fin) if fin else start_dt
+    if end_dt < start_dt:
+        end_dt = start_dt
+    return start_dt, end_dt
+
+
+def _reservation_has_started(fecha_value, hora_inicio_value) -> bool:
+    """
+    @brief Indica si la ventana de la reserva ya comenzo segun la hora del servidor.
+    @param fecha_value Fecha programada.
+    @param hora_inicio_value Hora de inicio del turno.
+    @return bool True cuando ya no se permite iniciar acciones previas.
+    """
+    start_dt, _ = _reservation_window(fecha_value, hora_inicio_value, hora_inicio_value)
+    return bool(start_dt and datetime.now() >= start_dt)
+
+
+def _reservation_has_finished(fecha_value, hora_inicio_value, hora_fin_value) -> bool:
+    """
+    @brief Indica si la reserva ya finalizo considerando fecha y hora de fin.
+    @param fecha_value Fecha programada.
+    @param hora_inicio_value Hora inicial utilizada para el calculo auxiliar.
+    @param hora_fin_value Hora final declarada en el turno.
+    @return bool True cuando la reserva ya no puede modificarse porque termino.
+    """
+    _, end_dt = _reservation_window(fecha_value, hora_inicio_value, hora_fin_value)
+    return bool(end_dt and datetime.now() >= end_dt)
+
+
+def _coerce_bool(value) -> bool:
+    """
+    @brief Interpreta distintos tipos (enteros, Decimal, str) como banderas booleanas del dominio.
+    @param value Valor flexible a evaluar.
+    @return bool Resultado booleano normalizado.
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    if isinstance(value, Decimal):
+        return value != 0
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"1", "true", "t", "yes", "y", "si", "sí"}:
+            return True
+        if lowered in {"0", "false", "f", "no", "n"}:
+            return False
+    return bool(value)
+
+
+def _reservation_participant_role(id_reserva: int, ci_participante: str | None) -> str | None:
+    """
+    @brief Busca el rol que tiene un CI dentro de una reserva especifica.
+    @param id_reserva Identificador de la reserva.
+    @param ci_participante Cedula del participante.
+    @return str | None Rol normalizado o None si no participa.
+    """
+    if not ci_participante:
+        return None
+    entry = query_obtener_reserva_participante(id_reserva, ci_participante)
+    if not entry:
+        return None
+    return _normalize_reservation_role(entry.get("rol"))
+
+
+def _reservation_allows_changes(fecha_value, hora_inicio_value) -> bool:
+    """
+    @brief Determina si todavia se pueden aplicar cambios a una reserva futura.
+    @param fecha_value Fecha declarada.
+    @param hora_inicio_value Hora de inicio asociada al turno.
+    @return bool False cuando ya paso la hora de inicio.
+    """
+    start_dt, _ = _reservation_window(fecha_value, hora_inicio_value, hora_inicio_value)
+    return bool(start_dt and datetime.now() < start_dt)
+
+
+def _get_current_participant() -> dict[str, object] | None:
+    """
+    @brief Obtiene y cachea en g el participante asociado al usuario autenticado.
+    @return dict[str, object] | None Registro normalizado del participante o None.
+    """
+    if getattr(g, "_current_participant_loaded", False):
+        return getattr(g, "_current_participant", None)
+    email = getattr(g, "current_user", None)
+    if not email:
+        g._current_participant = None
+        g._current_participant_loaded = True
+        return None
+    participant = query_participante_por_correo(email)
+    normalized = _normalize_participant_record(participant)
+    g._current_participant = normalized
+    g._current_participant_loaded = True
+    return normalized
+
+
+def _participant_can_use_sala(participant: dict[str, object] | None, sala_tipo: str) -> tuple[bool, str | None]:
+    """
+    @brief Evalua si el participante cumple los requisitos del tipo de sala solicitado.
+    @param participant Registro normalizado del participante.
+    @param sala_tipo Tipo de sala que se intenta usar.
+    @return tuple[bool, str | None] True/False y el motivo de bloqueo cuando aplica.
+    """
+    if not participant:
+        return False, "sin_participante"
+    if participant.get("sancionado"):
+        return False, "suspendido"
+    sala_tipo_norm = _normalize_sala_tipo(sala_tipo)
+    tipo_participante = _normalize_sala_tipo(participant.get("tipo_sala_admite"))
+    if sala_tipo_norm == "docente":
+        if tipo_participante == "docente":
+            return True, None
+        return False, "requiere_docente"
+    if sala_tipo_norm == "posgrado":
+        if tipo_participante in ("posgrado", "docente"):
+            return True, None
+        return False, "requiere_posgrado"
+    return True, None
+
+
+def _participant_is_exempt_from_limits(participant: dict[str, object] | None, sala_tipo: str | None) -> bool:
+    """
+    @brief Determina si el participante queda exceptuado de los limites diarios/semanales
+           segun el tipo de sala que solicita.
+    @param participant Registro normalizado del participante.
+    @param sala_tipo Tipo de sala que se intenta reservar.
+    @return bool True cuando no aplican las restricciones.
+    """
+    if not participant or not sala_tipo:
+        return False
+    sala_tipo_norm = _normalize_sala_tipo(sala_tipo)
+    tipo_participante = _normalize_sala_tipo(participant.get("tipo_sala_admite"))
+    if sala_tipo_norm == "docente" and tipo_participante == "docente":
+        return True
+    if sala_tipo_norm == "posgrado" and tipo_participante in {"posgrado", "docente"}:
+        return True
+    return False
+
+
+def _generate_token(email: str, role: str) -> str:
+    """
+    @brief Firma un token HMAC con email, rol y expiracion para transporte en headers/cookies.
+    @param email Usuario autenticado.
+    @param role Rol normalizado asociado al token.
+    @return str Token codificado en base64 url-safe.
+    """
     expires_at = datetime.utcnow() + TOKEN_TTL
     exp_ts = int(expires_at.timestamp())
-    payload = f"{email}|{exp_ts}"
+    normalized_role = _normalize_role(role)
+    payload = f"{email}|{normalized_role}|{exp_ts}"
     signature = hmac.new(TOKEN_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
     token_raw = f"{payload}|{signature}"
     return base64.urlsafe_b64encode(token_raw.encode("utf-8")).decode("utf-8")
 
 
-def _parse_token(token: str) -> tuple[str | None, datetime | None]:
+def _parse_token(token: str) -> tuple[str | None, str | None, datetime | None]:
+    """
+    @brief Decodifica el token firmado, valida la firma y verifica su vencimiento.
+    @param token Cadena codificada recibida por header/cookie.
+    @return tuple[str | None, str | None, datetime | None] Email, rol y expiracion cuando es valido.
+    """
     try:
         decoded = base64.urlsafe_b64decode(token.encode("utf-8")).decode("utf-8")
-        email, exp_str, signature = decoded.split("|")
-        payload = f"{email}|{exp_str}"
+        parts = decoded.split("|")
+        if len(parts) != 4:
+            return None, None, None
+        email, role, exp_str, signature = parts
+        payload = f"{email}|{role}|{exp_str}"
         expected_sig = hmac.new(TOKEN_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(signature, expected_sig):
-            return None, None
+            return None, None, None
         expires_at = datetime.fromtimestamp(int(exp_str))
         if datetime.utcnow() > expires_at:
-            return None, None
-        return email, expires_at
+            return None, None, None
+        return email, _normalize_role(role), expires_at
     except Exception:
-        return None, None
+        return None, None, None
+
+
+# === Worker en background ===================================================
+# Hilo que marca como “finalizadas” las reservas vencidas, aun si nadie llama.
+def finalize_expired_reservations() -> int:
+    """
+    @brief Marca como finalizadas las reservas activas cuyo turno ya vencio.
+    @return int Cantidad de filas afectadas (0 si no hubo cambios).
+    """
+    try:
+        afectados = query_finalizar_reservas_vencidas()
+        if afectados:
+            app.logger.info("Reservas finalizadas automáticamente: %s", afectados)
+        return afectados or 0
+    except Exception as exc:
+        app.logger.error("Error al finalizar reservas vencidas: %s", exc)
+        return 0
+
+
+def _finalize_reservations_worker():
+    """
+    @brief Thread daemon que ejecuta finalize_expired_reservations cada minuto mientras la app siga viva.
+    """
+    while not FINALIZAR_RESERVAS_STOP_EVENT.wait(60):
+        with app.app_context():
+            finalize_expired_reservations()
+
+
+def _ensure_finalizer_thread():
+    """
+    @brief Crea el thread de finalizacion cuando aun no existe o cuando murio inesperadamente.
+    """
+    global FINALIZAR_RESERVAS_THREAD
+    if FINALIZAR_RESERVAS_THREAD is None or not FINALIZAR_RESERVAS_THREAD.is_alive():
+        FINALIZAR_RESERVAS_THREAD = Thread(
+            target=_finalize_reservations_worker,
+            name="FinalizarReservasWorker",
+            daemon=True,
+        )
+        FINALIZAR_RESERVAS_THREAD.start()
 
 
 def _normalize_path(path: str) -> str:
+    """
+    @brief Limpia las rutas utilizadas por el middleware (minusculas y sin slash final redundante).
+    @param path Ruta de Flask.
+    @return str Ruta normalizada.
+    """
     if not path:
         return "/"
     if len(path) > 1 and path.endswith("/"):
@@ -149,6 +526,10 @@ def _normalize_path(path: str) -> str:
 
 
 def _extract_token() -> str | None:
+    """
+    @brief Lee el header Authorization y devuelve el token Bearer sin el prefijo.
+    @return str | None Token crudo o None si no estaba presente.
+    """
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
         return auth_header[7:].strip()
@@ -156,6 +537,11 @@ def _extract_token() -> str | None:
 
 
 def _unauthorized(message: str):
+    """
+    @brief Construye una respuesta JSON uniforme para errores 401.
+    @param message Mensaje legible para UI.
+    @return tuple[dict[str, object], int] Payload serializable y status.
+    """
     return {
         "ok": False,
         "error": message,
@@ -164,19 +550,92 @@ def _unauthorized(message: str):
     }, 401
 
 
+def _forbidden(message: str):
+    """
+    @brief Construye una respuesta JSON uniforme para errores 403.
+    @param message Mensaje de error a exponer.
+    @return tuple[dict[str, object], int] Payload serializable y status.
+    """
+    return {
+        "ok": False,
+        "error": message,
+        "data": None,
+        "meta": None
+    }, 403
+
+
+# === Registro de rutas y helpers compartidos ================================
+# Se empaqueta la “caja de herramientas” privada y se inyecta en los módulos
+# Routes_* para que cada dominio (reservas, salas, etc.) reutilice exactamente
+# la misma lógica.
+route_helpers = SimpleNamespace(
+    get_current_participant=_get_current_participant,
+    participant_can_use_sala=_participant_can_use_sala,
+    participant_is_exempt_from_limits=_participant_is_exempt_from_limits,
+    reservation_participant_role=_reservation_participant_role,
+    reservation_has_started=_reservation_has_started,
+    reservation_has_finished=_reservation_has_finished,
+    reservation_allows_changes=_reservation_allows_changes,
+    normalize_participant_record=_normalize_participant_record,
+    normalize_sala_tipo=_normalize_sala_tipo,
+    normalize_reservation_role=_normalize_reservation_role,
+    forbidden=_forbidden,
+)
+
+register_reservas_routes(app, route_helpers)
+register_salas_routes(app, route_helpers)
+register_participantes_routes(app, route_helpers)
+register_sanciones_routes(app, route_helpers)
+register_turnos_routes(app, route_helpers)
+
+
+# === Autorización y middleware ==============================================
+# Filtros previos a cada request: normalizan paths, validan tokens/cookies,
+# aplican reglas por rol y restringen el alcance de cada tipo de usuario.
+def _enforce_role_permissions(path: str, method: str, role: str | None):
+    """
+    @brief Aplica las reglas de autorizacion por rol antes de ejecutar la ruta.
+    @param path Ruta normalizada solicitada.
+    @param method Verbo HTTP asociado a la request.
+    @param role Rol del usuario autenticado.
+    @return tuple[dict[str, object], int] | None Respuesta de error cuando se bloquea el acceso.
+    """
+    normalized_path = _normalize_path(path)
+    normalized_role = _normalize_role(role)
+
+    if normalized_path in _ALWAYS_ALLOWED_AUTH_PATHS:
+        return None
+
+    if normalized_role == ROLE_ADMIN:
+        return None
+
+    if normalized_role == ROLE_BI:
+        for prefix in _REPORT_PREFIXES:
+            if normalized_path.startswith(prefix):
+                return None
+        if normalized_path.startswith("/home"):
+            return None
+        return _forbidden("No tiene permisos para acceder a este recurso.")
+
+    if normalized_role == ROLE_USER:
+        if normalized_path in ("/", "/home") or normalized_path.startswith("/home/"):
+            return None
+        return _forbidden("No tiene permisos para acceder a este recurso.")
+
+    return _forbidden("No tiene permisos para acceder a este recurso.")
+
+
 @app.before_request
 def require_auth():
+    """
+    @brief Middleware before_request que valida tokens/cookies y popula g.current_user/g.current_role.
+    @return tuple[dict[str, object], int] | None Respuesta de error si la autenticacion falla.
+    """
     if request.method == "OPTIONS":
         return
 
     path = _normalize_path(request.path)
     if path in _PUBLIC_PATHS or path.startswith("/static"):
-        return
-
-    session_id = request.cookies.get("AUTH_SESSION")
-    email = _get_session_email(session_id)
-    if email:
-        g.current_user = email
         return
 
     token = _extract_token()
@@ -185,19 +644,30 @@ def require_auth():
     if not token:
         token = request.args.get("auth_token") or request.args.get("token")
     if not token:
-        print(f"[AUTH] Missing token for {request.method} {request.path}")
+        print(f"[AUTH] Missing credentials for {request.method} {request.path}")
         return _unauthorized("No autorizado.")
 
-    email, expires_at = _parse_token(token)
-    if not email or not expires_at:
+    email, role, expires_at = _parse_token(token)
+    if not email or not role or not expires_at:
         print(f"[AUTH] Invalid token for {request.method} {request.path}")
         return _unauthorized("No autorizado.")
 
     g.current_user = email
+    g.current_role = role
+    auth_error = _enforce_role_permissions(path, request.method, role)
+    if auth_error:
+        return auth_error
 
 
+# === Endpoints de autenticación =============================================
+# Únicas rutas que permanecen en app.py; el resto vive en Routes_* y usa estos
+# helpers para mantener coherencia.
 @app.post("/auth/login")
 def auth_login():
+    """
+    @brief Endpoint POST /auth/login que valida credenciales y emite el token + cookie.
+    @return tuple[Response, int] Respuesta JSON con token o error segun corresponda.
+    """
     body = request.get_json(force=True)
     correo = (body or {}).get("correo")
     contrasenia = (body or {}).get("contrasenia")
@@ -214,11 +684,12 @@ def auth_login():
     if not row or row.get("contrasenia") != contrasenia:
         return _unauthorized("Credenciales inv\u00e1lidas.")
 
-    token = _generate_token(correo)
+    role = _normalize_role(row.get("rango"))
+    token = _generate_token(correo, role)
     resp_body = {
         "ok": True,
         "error": None,
-        "data": {"token": token, "email": correo},
+        "data": {"token": token, "email": correo, "role": role},
         "meta": None
     }
     response = jsonify(resp_body)
@@ -231,34 +702,33 @@ def auth_login():
         path="/",
         max_age=int(TOKEN_TTL.total_seconds())
     )
-    session_id = _create_session(correo)
-    response.set_cookie(
-        "AUTH_SESSION",
-        session_id,
-        httponly=True,
-        samesite="Lax",
-        secure=request.is_secure,
-        path="/",
-        max_age=int(SESSION_TTL.total_seconds())
-    )
     return response, 200
 
 
 @app.get("/auth/me")
 def auth_me():
+    """
+    @brief Endpoint GET /auth/me que devuelve email y rol vigente usando el contexto de la request.
+    @return tuple[dict[str, object], int] Respuesta 200 o 401.
+    """
     email = getattr(g, "current_user", None)
     if not email:
         return _unauthorized("No autorizado.")
+    role = _normalize_role(getattr(g, "current_role", None))
     return {
         "ok": True,
         "error": None,
-        "data": {"email": email},
+        "data": {"email": email, "role": role},
         "meta": None
     }, 200
 
 
 @app.post("/auth/logout")
 def auth_logout():
+    """
+    @brief Endpoint POST /auth/logout que invalida la cookie AUTH_TOKEN en el navegador.
+    @return tuple[Response, int] Payload estandar indicando que la sesion fue cerrada.
+    """
     resp_body = {
         "ok": True,
         "error": None,
@@ -267,2041 +737,8 @@ def auth_logout():
     }
     response = jsonify(resp_body)
     response.set_cookie("AUTH_TOKEN", "", expires=0, max_age=0, path="/", samesite="Lax", httponly=True, secure=request.is_secure)
-    response.set_cookie("AUTH_SESSION", "", expires=0, max_age=0, path="/", samesite="Lax", httponly=True, secure=request.is_secure)
-    _invalidate_session(request.cookies.get("AUTH_SESSION"))
     return response, 200
 
-# 1 Salas más resevadas
-@app.get("/Salas/top")               # Ruta GET /salas/top-reservas
-def get_top_salas_reservadas():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-    def to_like(value: str | None):
-        if not value or not value.strip():
-            return '%'
-        return f"%{value.strip()}%"
-
-    limit_param = request.args.get("limit", default=50, type=int)
-    limit = max(1, limit_param if limit_param is not None else 50)
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {
-        "ci", "nombre", "apellido", "asistencia", "id_reserva",
-        "fecha", "hora_inicio", "nombre_sala", "edificio", "estado"
-    }
-    if sort_by not in allowed_sort:
-        sort_by = "fecha"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
-    fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    nombre_sala_like = to_like(request.args.get("nombre_sala"))
-    edificio_like = to_like(request.args.get("edificio"))
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_top_salas_reservadas(
-        limit=limit,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
-        nombre_sala=nombre_sala_like,
-        edificio=edificio_like
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-# 2 Turnos más demandados
-@app.get("/Reservas/top-turnos")
-def get_turnos_demandados():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-
-    limit_param = request.args.get("limit", default=14, type=int)
-    limit = max(1, limit_param if limit_param is not None else 14)
-
-    fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
-    fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_turnos_demandados(
-        limit=limit,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-# 3 Promedio de participantes por sala
-@app.get("/salas/promedio-participantes")               # Ruta GET /salas/top-reservas
-def get_promedio_participantes_sala():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-
-    limit_param = request.args.get("limit", default=50, type=int)
-    limit = max(1, limit_param if limit_param is not None else 50)
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {
-        "ci", "nombre", "apellido", "asistencia",
-        "id_reserva", "fecha", "hora_inicio",
-        "nombre_sala", "edificio", "estado"
-    }
-    if sort_by not in allowed_sort:
-        sort_by = "fecha"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
-    fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_promedio_participantes_salas(
-        limit=limit,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-# 4 Cantidad de reservas por carrera y facultad
-@app.get("/Reservas/Carreras")
-def get_reservas_carrera_facultad():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-    def to_like(value: str | None):
-        if not value or not value.strip():
-            return '%'
-        return f"%{value.strip()}%"
-
-    limit_param = request.args.get("limit", default=20, type=int)
-    limit = max(1, limit_param if limit_param is not None else 20)
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {
-        "ci",
-        "nombre",
-        "apellido",
-        "asistencia",
-        "id_reserva",
-        "fecha",
-        "hora_inicio",
-        "nombre_sala",
-        "edificio",
-        "estado",
-    }
-    if sort_by not in allowed_sort:
-        sort_by = "fecha"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {
-        "ci",
-        "nombre",
-        "apellido",
-        "asistencia",
-        "id_reserva",
-        "fecha",
-        "hora_inicio",
-        "nombre_sala",
-        "edificio",
-        "estado",
-    }
-    if sort_by not in allowed_sort:
-        sort_by = "fecha"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {
-        "ci",
-        "nombre",
-        "apellido",
-        "asistencia",
-        "id_reserva",
-        "fecha",
-        "hora_inicio",
-        "nombre_sala",
-        "edificio",
-        "estado",
-    }
-    if sort_by not in allowed_sort:
-        sort_by = "fecha"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    nombre_programa_like = to_like(request.args.get("nombre_programa"))
-    facultad_like = to_like(request.args.get("facultad"))
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_reservas_carrera_facultad(
-        limit=limit,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
-        nombre_programa=nombre_programa_like,
-        facultad=facultad_like
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-# 5 Porcentaje de ocupación de salas por edificio
-@app.get("/Salas/Edificios")
-def get_salas_porcentaje_ocupacion():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_salas_porcentaje_ocupacion(
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-# 6 Reservas y asistencias por rol y tipo de programa
-@app.get("/Reservas/rol-tipo")
-def get_reservas_asistencias_rol_tipo():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_reservas_asistencias_rol_tipo(
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-# 7 Cantidad de sanciones por rol y tipo de programa
-@app.get("/Sanciones/rol-tipo")
-def get_sanciones_rol_tipo():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_sanciones_rol_tipo(
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-# 8 Porcentaje de reservas utilizadas vs canceladas/no asistidas
-@app.get("/Reservas/ratio-uso")
-def get_reservas_ratio_uso():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_reservas_ratio_uso(
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-# 9 Top participantes con más reservas efectivas
-@app.get("/participantes/Top")
-def get_participantes_top():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-
-    limit_param = request.args.get("limit", default=10, type=int)
-    limit = max(1, limit_param if limit_param is not None else 10)
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_participantes_top(
-        limit=limit,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-
-
-
-
-
-# 10 Turnos mas demandados por sala
-@app.get("/Salas/top-turnos")               # Ruta GET /salas/top-reservas
-def get_top_turnos_salas():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-    def to_like(value: str | None):
-        # Si viene vacío o None -> '%'
-        if not value or not value.strip():
-            return '%'
-        # %texto% para que haga contains (no exacto)
-        return f"%{value.strip()}%"
-
-    top_param = request.args.get("top", default=1, type=int)
-    top = max(1, top_param if top_param is not None else 1)
-
-    fecha_desde_raw = request.args.get("desde")  # ej: 2025-08-01
-    fecha_hasta_raw = request.args.get("hasta")  # ej: 2025-08-31
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    nombre_sala_like = to_like(request.args.get("nombre_sala"))
-    edificio_like = to_like(request.args.get("edificio"))
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    data = query_top_turnos_salas(
-        top=top,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
-        nombre_sala=nombre_sala_like,
-        edificio=edificio_like
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {"count": len(data)}
-    }, 200
-
-
-
-# 12 Historial de reservas por participante
-@app.get("/participantes/historial-reservas")
-def get_historial_participante():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-    def to_like(value: str | None):
-        # Si viene vacío o None -> '%'
-        if not value or not value.strip():
-            return '%'
-        # %texto% para que haga contains (no exacto)
-        return f"%{value.strip()}%"
-
-    limit_param = request.args.get("limit", default=20, type=int)
-    limit = max(1, limit_param if limit_param is not None else 20)
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {
-        "ci",
-        "nombre",
-        "apellido",
-        "asistencia",
-        "id_reserva",
-        "fecha",
-        "hora_inicio",
-        "nombre_sala",
-        "edificio",
-        "estado",
-    }
-    if sort_by not in allowed_sort:
-        sort_by = "fecha"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    ci_like = to_like(request.args.get("ci"))
-    nombre_like = to_like(request.args.get("nombre"))
-    apellido_like = to_like(request.args.get("apellido"))
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    total = query_historial_reservas_participante_total(
-        ci=ci_like,
-        nombre=nombre_like,
-        apellido=apellido_like,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None
-    )
-    total_pages = max(1, ceil(total / limit)) if total else 1
-    if page > total_pages:
-        page = total_pages
-
-    offset = (page - 1) * limit
-    data = query_historial_reservas_participante(
-        limit=limit,
-        ci=ci_like,
-        nombre=nombre_like,
-        apellido=apellido_like,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
-        offset=offset,
-        sort_column=sort_by,
-        sort_direction=sort_dir
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {
-            "count": len(data),
-            "total": total,
-            "page": page,
-            "page_size": limit,
-            "pages": total_pages,
-            "sort_by": sort_by,
-            "sort_dir": sort_dir,
-        }
-    }, 200
-
-# 11 Historial de sanciones por participante
-@app.get("/Sanciones/Historial")
-def get_historial_sanciones():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-    def to_like(value: str | None):
-        if not value or not value.strip():
-            return '%'
-        return f"%{value.strip()}%"
-
-    limit_param = request.args.get("limit", type=int)
-    top_param = request.args.get("top", default=50, type=int)
-    effective_limit = limit_param if limit_param is not None else top_param
-    limit = max(1, effective_limit if effective_limit is not None else 50)
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha_fin").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {"ci", "nombre", "apellido", "fecha_inicio", "fecha_fin"}
-    if sort_by not in allowed_sort:
-        sort_by = "fecha_fin"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    ci_like = to_like(request.args.get("ci"))
-    nombre_like = to_like(request.args.get("nombre"))
-    apellido_like = to_like(request.args.get("apellido"))
-
-    if (fecha_desde_raw and not fecha_desde) or (fecha_hasta_raw and not fecha_hasta):
-        return {
-            "ok": False,
-            "error": "Fechas invalidas.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-        return {
-            "ok": False,
-            "error": "La fecha 'desde' no puede ser mayor que 'hasta'.",
-            "data": [],
-            "meta": None
-        }, 400
-
-    total = query_historial_sanciones_participante_total(
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
-        ci=ci_like,
-        nombre=nombre_like,
-        apellido=apellido_like
-    )
-    total_pages = max(1, ceil(total / limit)) if total else 1
-    if page > total_pages:
-        page = total_pages
-
-    offset = (page - 1) * limit
-    data = query_historial_sanciones_participante(
-        top=limit,
-        fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-        fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
-        ci=ci_like,
-        nombre=nombre_like,
-        apellido=apellido_like,
-        offset=offset,
-        sort_column=sort_by,
-        sort_direction=sort_dir
-    )
-    return {
-        "ok": True,
-        "data": data,
-        "error": None,
-        "meta": {
-            "count": len(data),
-            "total": total,
-            "page": page,
-            "page_size": limit,
-            "pages": total_pages,
-            "sort_by": sort_by,
-            "sort_dir": sort_dir,
-        }
-    }, 200
-
-
-# ==================== ABM SALAS ====================
-
-# Listar salas con filtros
-@app.get("/Salas/ABM/listar")
-def get_listar_salas():
-    def to_like(value: str | None):
-        if not value or not value.strip():
-            return '%'
-        return f"%{value.strip()}%"
-
-    nombre_sala_like = to_like(request.args.get("nombre_sala"))
-    edificio_like = to_like(request.args.get("edificio"))
-    tipo_sala_like = to_like(request.args.get("tipo_sala"))
-
-    try:
-        data = query_listar_salas(
-            nombre_sala=nombre_sala_like,
-            edificio=edificio_like,
-            tipo_sala=tipo_sala_like
-        )
-        return {
-            "ok": True,
-            "data": data,
-            "error": None,
-            "meta": {"count": len(data)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": [],
-            "meta": None
-        }, 500
-
-# Listar edificios disponibles
-@app.get("/Edificios/listar")
-def get_listar_edificios():
-    try:
-        data = query_listar_edificios()
-        return {
-            "ok": True,
-            "data": data,
-            "error": None,
-            "meta": {"count": len(data)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": [],
-            "meta": None
-        }, 500
-
-# Obtener una sala específica
-@app.get("/Salas/ABM/<nombre_sala>/<edificio>")
-def get_obtener_sala(nombre_sala, edificio):
-    try:
-        data = query_obtener_sala(nombre_sala, edificio)
-        if data:
-            return {
-                "ok": True,
-                "data": data,
-                "error": None,
-                "meta": None
-            }, 200
-        else:
-            return {
-                "ok": False,
-                "error": "Sala no encontrada",
-                "data": None,
-                "meta": None
-            }, 404
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 500
-
-# Crear sala
-@app.post("/Salas/ABM")
-def post_crear_sala():
-    body = request.get_json(force=True)
-    required = ["nombre_sala", "edificio", "capacidad", "tipo_sala"]
-
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Faltan campos requeridos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        # Validar edificio existe
-        if not query_edificio_existe(body["edificio"]):
-            return {
-                "ok": False,
-                "error": "El edificio especificado no existe",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar capacidad
-        capacidad = int(body["capacidad"])
-        if capacidad <= 0:
-            return {
-                "ok": False,
-                "error": "La capacidad debe ser mayor a 0",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar tipo_sala
-        if body["tipo_sala"] not in ['libre', 'posgrado', 'docente']:
-            return {
-                "ok": False,
-                "error": "Tipo de sala inválido. Debe ser: libre, posgrado o docente",
-                "data": None,
-                "meta": None
-            }, 400
-
-        filas = query_crear_sala(
-            body["nombre_sala"],
-            body["edificio"],
-            capacidad,
-            body["tipo_sala"]
-        )
-        return {
-            "ok": True,
-            "data": {"filas_afectadas": filas},
-            "error": None,
-            "meta": None
-        }, 201
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Actualizar sala
-@app.put("/Salas/ABM")
-def put_actualizar_sala():
-    body = request.get_json(force=True)
-    required = ["nombre_sala_old", "edificio_old", "nombre_sala_new", "edificio_new", "capacidad", "tipo_sala"]
-
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Faltan campos requeridos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        # Validar edificio nuevo existe
-        if not query_edificio_existe(body["edificio_new"]):
-            return {
-                "ok": False,
-                "error": "El edificio especificado no existe",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar capacidad
-        capacidad = int(body["capacidad"])
-        if capacidad <= 0:
-            return {
-                "ok": False,
-                "error": "La capacidad debe ser mayor a 0",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar tipo_sala
-        if body["tipo_sala"] not in ['libre', 'posgrado', 'docente']:
-            return {
-                "ok": False,
-                "error": "Tipo de sala inválido. Debe ser: libre, posgrado o docente",
-                "data": None,
-                "meta": None
-            }, 400
-
-        filas = query_actualizar_sala(
-            body["nombre_sala_old"],
-            body["edificio_old"],
-            body["nombre_sala_new"],
-            body["edificio_new"],
-            capacidad,
-            body["tipo_sala"]
-        )
-        return {
-            "ok": True,
-            "data": {"filas_afectadas": filas},
-            "error": None,
-            "meta": None
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Eliminar sala
-@app.delete("/Salas/ABM/<nombre_sala>/<edificio>")
-def delete_eliminar_sala(nombre_sala, edificio):
-    try:
-        filas = query_eliminar_sala(nombre_sala, edificio)
-        if filas > 0:
-            return {
-                "ok": True,
-                "data": {"filas_afectadas": filas},
-                "error": None,
-                "meta": None
-            }, 200
-        else:
-            return {
-                "ok": False,
-                "error": "Sala no encontrada",
-                "data": None,
-                "meta": None
-            }, 404
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-
-# ==================== ABM RESERVAS ====================
-
-# Listar reservas con filtros
-@app.get("/Reservas/ABM/listar")
-def get_listar_reservas():
-    def parse_date(value):
-        if not value:
-            return None
-        try:
-            return datetime.strptime(value, "%Y-%m-%d").date()
-        except ValueError:
-            return None
-    def to_like(value: str | None):
-        if not value or not value.strip():
-            return '%'
-        return f"%{value.strip()}%"
-
-    nombre_sala_like = to_like(request.args.get("nombre_sala"))
-    edificio_like = to_like(request.args.get("edificio"))
-    estado_like = to_like(request.args.get("estado"))
-
-    fecha_desde_raw = request.args.get("desde")
-    fecha_hasta_raw = request.args.get("hasta")
-
-    limit_param = request.args.get("limit", default=50, type=int)
-    limit = max(1, limit_param if limit_param is not None else 50)
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {"id_reserva", "nombre_sala", "edificio", "fecha", "hora_inicio", "estado"}
-    if sort_by not in allowed_sort:
-        sort_by = "fecha"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    fecha_desde = parse_date(fecha_desde_raw)
-    fecha_hasta = parse_date(fecha_hasta_raw)
-
-    try:
-        total = query_listar_reservas_total(
-            nombre_sala=nombre_sala_like,
-            edificio=edificio_like,
-            fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-            fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
-            estado=estado_like
-        )
-        total_pages = max(1, ceil(total / limit)) if total else 1
-        if page > total_pages:
-            page = total_pages
-
-        offset = (page - 1) * limit
-        data = query_listar_reservas(
-            nombre_sala=nombre_sala_like,
-            edificio=edificio_like,
-            fecha_desde=fecha_desde.isoformat() if fecha_desde else None,
-            fecha_hasta=fecha_hasta.isoformat() if fecha_hasta else None,
-            estado=estado_like,
-            limit=limit,
-            offset=offset,
-            sort_column=sort_by,
-            sort_direction=sort_dir
-        )
-        return {
-            "ok": True,
-            "data": data,
-            "error": None,
-            "meta": {
-                "count": len(data),
-                "total": total,
-                "page": page,
-                "page_size": limit,
-                "pages": total_pages,
-                "sort_by": sort_by,
-                "sort_dir": sort_dir,
-            }
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": [],
-            "meta": None
-        }, 500
-
-# Listar turnos disponibles
-@app.get("/Turnos/listar")
-def get_listar_turnos():
-    try:
-        data = query_listar_turnos()
-        return {
-            "ok": True,
-            "data": data,
-            "error": None,
-            "meta": {"count": len(data)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": [],
-            "meta": None
-        }, 500
-
-# Listar turnos disponibles para una sala y fecha específica
-@app.get("/Turnos/disponibles")
-def get_turnos_disponibles():
-    nombre_sala = request.args.get("nombre_sala")
-    edificio = request.args.get("edificio")
-    fecha = request.args.get("fecha")
-    id_reserva_excluir = request.args.get("id_reserva_excluir", type=int)
-
-    if not nombre_sala or not edificio or not fecha:
-        return {
-            "ok": False,
-            "error": "Faltan parámetros requeridos: nombre_sala, edificio, fecha",
-            "data": [],
-            "meta": None
-        }, 400
-
-    try:
-        data = query_listar_turnos_disponibles(nombre_sala, edificio, fecha, id_reserva_excluir)
-        # Convertir reservado a booleano explícitamente
-        for turno in data:
-            turno['reservado'] = bool(turno['reservado'])
-        return {
-            "ok": True,
-            "data": data,
-            "error": None,
-            "meta": {"count": len(data)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": [],
-            "meta": None
-        }, 500
-
-# Listar salas disponibles
-@app.get("/Salas/listar")
-def get_listar_salas_disponibles():
-    try:
-        data = query_listar_salas_disponibles()
-        return {
-            "ok": True,
-            "data": data,
-            "error": None,
-            "meta": {"count": len(data)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": [],
-            "meta": None
-        }, 500
-
-# Obtener una reserva específica
-@app.get("/Reservas/ABM/<int:id_reserva>")
-def get_obtener_reserva(id_reserva):
-    try:
-        data = query_obtener_reserva(id_reserva)
-        if data:
-            return {
-                "ok": True,
-                "data": data,
-                "error": None,
-                "meta": None
-            }, 200
-        else:
-            return {
-                "ok": False,
-                "error": "Reserva no encontrada",
-                "data": None,
-                "meta": None
-            }, 404
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 500
-
-# Crear reserva
-@app.post("/Reservas/ABM")
-def post_crear_reserva():
-    body = request.get_json(force=True)
-    required = ["nombre_sala", "edificio", "fecha", "id_turno", "estado"]
-
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Faltan campos requeridos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        # Validar sala existe
-        if not query_sala_existe(body["nombre_sala"], body["edificio"]):
-            return {
-                "ok": False,
-                "error": "La sala especificada no existe",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar turno existe
-        if not query_turno_existe(body["id_turno"]):
-            return {
-                "ok": False,
-                "error": "El turno especificado no existe",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar estado
-        if body["estado"] not in ['activa', 'cancelada', 'sin asistencia', 'finalizada']:
-            return {
-                "ok": False,
-                "error": "Estado inválido. Debe ser: activa, cancelada, sin asistencia o finalizada",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar fecha
-        try:
-            datetime.strptime(body["fecha"], "%Y-%m-%d")
-        except ValueError:
-            return {
-                "ok": False,
-                "error": "Fecha inválida. Formato esperado: YYYY-MM-DD",
-                "data": None,
-                "meta": None
-            }, 400
-
-        filas = query_crear_reserva_abm(
-            body["nombre_sala"],
-            body["edificio"],
-            body["fecha"],
-            int(body["id_turno"]),
-            body["estado"]
-        )
-        return {
-            "ok": True,
-            "data": {"filas_afectadas": filas},
-            "error": None,
-            "meta": None
-        }, 201
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Actualizar reserva
-@app.put("/Reservas/ABM")
-def put_actualizar_reserva():
-    body = request.get_json(force=True)
-    required = ["id_reserva", "nombre_sala", "edificio", "fecha", "id_turno", "estado"]
-
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Faltan campos requeridos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        # Validar sala existe
-        if not query_sala_existe(body["nombre_sala"], body["edificio"]):
-            return {
-                "ok": False,
-                "error": "La sala especificada no existe",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar turno existe
-        if not query_turno_existe(body["id_turno"]):
-            return {
-                "ok": False,
-                "error": "El turno especificado no existe",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar estado
-        if body["estado"] not in ['activa', 'cancelada', 'sin asistencia', 'finalizada']:
-            return {
-                "ok": False,
-                "error": "Estado inválido. Debe ser: activa, cancelada, sin asistencia o finalizada",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Validar fecha
-        try:
-            datetime.strptime(body["fecha"], "%Y-%m-%d")
-        except ValueError:
-            return {
-                "ok": False,
-                "error": "Fecha inválida. Formato esperado: YYYY-MM-DD",
-                "data": None,
-                "meta": None
-            }, 400
-
-        # Verificar si se cambia a "sin asistencia" y sancionar participantes
-        id_reserva = int(body["id_reserva"])
-        estado_anterior = query_obtener_estado_reserva(id_reserva)
-
-        if body["estado"] == "sin asistencia" and estado_anterior != "sin asistencia":
-            # Obtener todos los participantes de la reserva
-            participantes = query_obtener_participantes_reserva(id_reserva)
-
-            # Calcular fecha inicio y fin de sanción (2 meses)
-            from datetime import timedelta
-            fecha_inicio = datetime.now().date()
-            fecha_fin = fecha_inicio + timedelta(days=60)
-
-            # Crear sanción para cada participante
-            for part in participantes:
-                try:
-                    query_crear_sancion(
-                        part['ci_participante'],
-                        fecha_inicio.isoformat(),
-                        fecha_fin.isoformat()
-                    )
-                except:
-                    pass  # Ignorar si ya existe sanción
-
-        filas = query_actualizar_reserva(
-            id_reserva,
-            body["nombre_sala"],
-            body["edificio"],
-            body["fecha"],
-            int(body["id_turno"]),
-            body["estado"]
-        )
-        return {
-            "ok": True,
-            "data": {"filas_afectadas": filas},
-            "error": None,
-            "meta": None
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Eliminar reserva
-@app.delete("/Reservas/ABM/<int:id_reserva>")
-def delete_eliminar_reserva(id_reserva):
-    try:
-        filas = query_eliminar_reserva(id_reserva)
-        if filas > 0:
-            return {
-                "ok": True,
-                "data": {"filas_afectadas": filas},
-                "error": None,
-                "meta": None
-            }, 200
-        else:
-            return {
-                "ok": False,
-                "error": "Reserva no encontrada",
-                "data": None,
-                "meta": None
-            }, 404
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Listar participantes de una reserva
-@app.get("/Reservas/ABM/<int:id_reserva>/participantes")
-def get_participantes_reserva(id_reserva):
-    try:
-        data = query_listar_participantes_reserva(id_reserva)
-        # Convertir asistencia a booleano explícitamente
-        for participante in data:
-            participante['asistencia'] = bool(participante['asistencia'])
-        return {
-            "ok": True,
-            "data": data,
-            "error": None,
-            "meta": {"count": len(data)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": [],
-            "meta": None
-        }, 500
-
-# Listar participantes disponibles (no en la reserva)
-@app.get("/Reservas/ABM/<int:id_reserva>/participantes-disponibles")
-def get_participantes_disponibles(id_reserva):
-    try:
-        data = query_listar_participantes_disponibles(id_reserva)
-        # Convertir sancionado a booleano explícitamente
-        for participante in data:
-            participante['sancionado'] = bool(participante['sancionado'])
-        return {
-            "ok": True,
-            "data": data,
-            "error": None,
-            "meta": {"count": len(data)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": [],
-            "meta": None
-        }, 500
-
-# Agregar participante a reserva
-@app.post("/Reservas/ABM/<int:id_reserva>/participantes")
-def post_agregar_participante(id_reserva):
-    body = request.get_json(force=True)
-    required = ["ci_participante"]
-
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Falta el campo ci_participante",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        # Validar que el participante no esté sancionado
-        if query_participante_sancionado(body["ci_participante"]):
-            return {
-                "ok": False,
-                "error": "El participante está sancionado y no puede ser agregado a la reserva",
-                "data": None,
-                "meta": None
-            }, 400
-
-        filas = query_agregar_participante_reserva(id_reserva, body["ci_participante"])
-        return {
-            "ok": True,
-            "data": {"filas_afectadas": filas},
-            "error": None,
-            "meta": None
-        }, 201
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Eliminar participante de reserva
-@app.delete("/Reservas/ABM/<int:id_reserva>/participantes/<ci_participante>")
-def delete_participante_reserva(id_reserva, ci_participante):
-    try:
-        filas = query_eliminar_participante_reserva(id_reserva, ci_participante)
-        if filas > 0:
-            return {
-                "ok": True,
-                "data": {"filas_afectadas": filas},
-                "error": None,
-                "meta": None
-            }, 200
-        else:
-            return {
-                "ok": False,
-                "error": "Participante no encontrado en la reserva",
-                "data": None,
-                "meta": None
-            }, 404
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Actualizar asistencia de participante
-@app.put("/Reservas/ABM/<int:id_reserva>/participantes/<ci_participante>/asistencia")
-def put_actualizar_asistencia(id_reserva, ci_participante):
-    body = request.get_json(force=True)
-    required = ["asistencia"]
-
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Falta el campo asistencia",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        filas = query_actualizar_asistencia(id_reserva, ci_participante, bool(body["asistencia"]))
-        return {
-            "ok": True,
-            "data": {"filas_afectadas": filas},
-            "error": None,
-            "meta": None
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# ==================== ABM PARTICIPANTES ====================
-
-# Listar participantes con filtros
-@app.get("/Participantes/ABM/listar")
-def get_listar_participantes_abm():
-    def to_like(value: str | None):
-        if not value or not value.strip():
-            return '%'
-        return f"%{value.strip()}%"
-
-    nombre = request.args.get("nombre")
-    apellido = request.args.get("apellido")
-
-    # Aplicar LIKE pattern
-    nombre = to_like(nombre)
-    apellido = to_like(apellido)
-
-    try:
-        rows = query_listar_participantes_abm(nombre, apellido)
-        return {
-            "ok": True,
-            "data": rows,
-            "error": None,
-            "meta": {"count": len(rows)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 500
-
-# Obtener un participante por CI
-@app.get("/Participantes/ABM/<ci>")
-def get_participante(ci):
-    try:
-        row = query_obtener_participante(ci)
-        if not row:
-            return {
-                "ok": False,
-                "error": "Participante no encontrado",
-                "data": None,
-                "meta": None
-            }, 404
-        return {
-            "ok": True,
-            "data": row,
-            "error": None,
-            "meta": None
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 500
-
-# Crear un participante
-@app.post("/Participantes/ABM")
-def post_participante():
-    body = request.get_json(force=True)
-    required = ["ci", "nombre", "apellido", "email"]
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Faltan campos requeridos: ci, nombre, apellido, email",
-            "data": None,
-            "meta": None
-        }, 400
-
-    ci = body["ci"]
-    nombre = body["nombre"]
-    apellido = body["apellido"]
-    email = body["email"]
-
-    # Validaciones
-    if not ci or not nombre or not apellido or not email:
-        return {
-            "ok": False,
-            "error": "CI, nombre, apellido y email no pueden estar vacíos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        query_crear_participante(ci, nombre, apellido, email)
-        return {
-            "ok": True,
-            "data": {"ci": ci},
-            "error": None,
-            "meta": None
-        }, 201
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Actualizar un participante
-@app.put("/Participantes/ABM")
-def put_participante():
-    body = request.get_json(force=True)
-    required = ["ci", "nombre", "apellido", "email"]
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Faltan campos requeridos: ci, nombre, apellido, email",
-            "data": None,
-            "meta": None
-        }, 400
-
-    ci = body["ci"]
-    nombre = body["nombre"]
-    apellido = body["apellido"]
-    email = body["email"]
-
-    # Validaciones
-    if not ci or not nombre or not apellido or not email:
-        return {
-            "ok": False,
-            "error": "CI, nombre, apellido y email no pueden estar vacíos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        query_actualizar_participante(ci, nombre, apellido, email)
-        return {
-            "ok": True,
-            "data": {"ci": ci},
-            "error": None,
-            "meta": None
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Eliminar un participante
-@app.delete("/Participantes/ABM/<ci>")
-def delete_participante(ci):
-    try:
-        query_eliminar_participante(ci)
-        return {
-            "ok": True,
-            "data": {"ci": ci},
-            "error": None,
-            "meta": None
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# ==================== ABM SANCIONES ====================
-
-# Listar sanciones con filtros
-@app.get("/Sanciones/ABM/listar")
-def get_listar_sanciones_abm():
-    def to_like(value: str | None):
-        if not value or not value.strip():
-            return '%'
-        return f"%{value.strip()}%"
-
-    ci_participante_raw = request.args.get("ci_participante")
-    nombre_raw = request.args.get("nombre")
-    apellido_raw = request.args.get("apellido")
-    fecha_desde = request.args.get("desde")
-    fecha_hasta = request.args.get("hasta")
-
-    limit_param = request.args.get("limit", default=50, type=int)
-    limit = max(1, limit_param if limit_param is not None else 50)
-
-    page_param = request.args.get("page", default=1, type=int)
-    page = page_param if page_param and page_param > 0 else 1
-
-    sort_by = (request.args.get("sort_by") or "fecha_inicio").lower()
-    sort_dir = (request.args.get("sort_dir") or "desc").lower()
-    allowed_sort = {"ci_participante", "nombre", "apellido", "fecha_inicio", "fecha_fin"}
-    if sort_by not in allowed_sort:
-        sort_by = "fecha_inicio"
-    if sort_dir not in ("asc", "desc"):
-        sort_dir = "desc"
-
-    ci_like = to_like(ci_participante_raw)
-    nombre_like = to_like(nombre_raw)
-    apellido_like = to_like(apellido_raw)
-
-    try:
-        total = query_listar_sanciones_abm_total(ci_like, nombre_like, apellido_like, fecha_desde, fecha_hasta)
-        total_pages = max(1, ceil(total / limit)) if total else 1
-        if page > total_pages:
-            page = total_pages
-
-        offset = (page - 1) * limit
-        rows = query_listar_sanciones_abm(
-            ci_like,
-            nombre_like,
-            apellido_like,
-            fecha_desde,
-            fecha_hasta,
-            limit=limit,
-            offset=offset,
-            sort_column=sort_by,
-            sort_direction=sort_dir
-        )
-        return {
-            "ok": True,
-            "data": rows,
-            "error": None,
-            "meta": {
-                "count": len(rows),
-                "total": total,
-                "page": page,
-                "page_size": limit,
-                "pages": total_pages,
-                "sort_by": sort_by,
-                "sort_dir": sort_dir,
-            }
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 500
-
-# Listar participantes (para dropdown)
-@app.get("/Participantes/listar")
-def get_listar_participantes_dropdown():
-    try:
-        rows = query_listar_participantes_dropdown()
-        return {
-            "ok": True,
-            "data": rows,
-            "error": None,
-            "meta": {"count": len(rows)}
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 500
-
-# Obtener una sanción por PK compuesta
-@app.get("/Sanciones/ABM/<ci>/<fecha_inicio>/<fecha_fin>")
-def get_sancion(ci, fecha_inicio, fecha_fin):
-    try:
-        row = query_obtener_sancion(ci, fecha_inicio, fecha_fin)
-        if not row:
-            return {
-                "ok": False,
-                "error": "Sanción no encontrada",
-                "data": None,
-                "meta": None
-            }, 404
-        return {
-            "ok": True,
-            "data": row,
-            "error": None,
-            "meta": None
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 500
-
-# Crear una sanción
-@app.post("/Sanciones/ABM")
-def post_sancion():
-    body = request.get_json(force=True)
-    required = ["ci_participante", "fecha_inicio", "fecha_fin"]
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Faltan campos requeridos: ci_participante, fecha_inicio, fecha_fin",
-            "data": None,
-            "meta": None
-        }, 400
-
-    ci_participante = body["ci_participante"]
-    fecha_inicio = body["fecha_inicio"]
-    fecha_fin = body["fecha_fin"]
-
-    # Validaciones
-    if not ci_participante or not fecha_inicio or not fecha_fin:
-        return {
-            "ok": False,
-            "error": "CI participante, fecha inicio y fecha fin no pueden estar vacíos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    # Validar que el participante exista
-    if not query_participante_existe(ci_participante):
-        return {
-            "ok": False,
-            "error": f"El participante con CI {ci_participante} no existe",
-            "data": None,
-            "meta": None
-        }, 400
-
-    # Validar que fecha_fin >= fecha_inicio
-    try:
-        fecha_inicio_dt = datetime.strptime(fecha_inicio, "%Y-%m-%d")
-        fecha_fin_dt = datetime.strptime(fecha_fin, "%Y-%m-%d")
-        if fecha_fin_dt < fecha_inicio_dt:
-            return {
-                "ok": False,
-                "error": "La fecha fin debe ser mayor o igual a la fecha inicio",
-                "data": None,
-                "meta": None
-            }, 400
-    except ValueError:
-        return {
-            "ok": False,
-            "error": "Formato de fecha inválido. Use YYYY-MM-DD",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        query_crear_sancion(ci_participante, fecha_inicio, fecha_fin)
-        return {
-            "ok": True,
-            "data": {"ci_participante": ci_participante, "fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
-            "error": None,
-            "meta": None
-        }, 201
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Actualizar una sanción
-@app.put("/Sanciones/ABM")
-def put_sancion():
-    body = request.get_json(force=True)
-    required = ["ci_old", "fecha_inicio_old", "fecha_fin_old", "ci_new", "fecha_inicio_new", "fecha_fin_new"]
-    if not all(k in body for k in required):
-        return {
-            "ok": False,
-            "error": "Faltan campos requeridos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    ci_old = body["ci_old"]
-    fecha_inicio_old = body["fecha_inicio_old"]
-    fecha_fin_old = body["fecha_fin_old"]
-    ci_new = body["ci_new"]
-    fecha_inicio_new = body["fecha_inicio_new"]
-    fecha_fin_new = body["fecha_fin_new"]
-
-    # Validaciones
-    if not ci_new or not fecha_inicio_new or not fecha_fin_new:
-        return {
-            "ok": False,
-            "error": "CI participante, fecha inicio y fecha fin no pueden estar vacíos",
-            "data": None,
-            "meta": None
-        }, 400
-
-    # Validar que el participante exista
-    if not query_participante_existe(ci_new):
-        return {
-            "ok": False,
-            "error": f"El participante con CI {ci_new} no existe",
-            "data": None,
-            "meta": None
-        }, 400
-
-    # Validar que fecha_fin >= fecha_inicio
-    try:
-        fecha_inicio_dt = datetime.strptime(fecha_inicio_new, "%Y-%m-%d")
-        fecha_fin_dt = datetime.strptime(fecha_fin_new, "%Y-%m-%d")
-        if fecha_fin_dt < fecha_inicio_dt:
-            return {
-                "ok": False,
-                "error": "La fecha fin debe ser mayor o igual a la fecha inicio",
-                "data": None,
-                "meta": None
-            }, 400
-    except ValueError:
-        return {
-            "ok": False,
-            "error": "Formato de fecha inválido. Use YYYY-MM-DD",
-            "data": None,
-            "meta": None
-        }, 400
-
-    try:
-        query_actualizar_sancion(ci_old, fecha_inicio_old, fecha_fin_old, ci_new, fecha_inicio_new, fecha_fin_new)
-        return {
-            "ok": True,
-            "data": {"ci_participante": ci_new, "fecha_inicio": fecha_inicio_new, "fecha_fin": fecha_fin_new},
-            "error": None,
-            "meta": None
-        }, 200
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-# Eliminar una sanción
-@app.delete("/Sanciones/ABM/<ci>/<fecha_inicio>/<fecha_fin>")
-def delete_sancion(ci, fecha_inicio, fecha_fin):
-    try:
-        filas = query_eliminar_sancion(ci, fecha_inicio, fecha_fin)
-        if filas > 0:
-            return {
-                "ok": True,
-                "data": {"ci_participante": ci, "fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
-                "error": None,
-                "meta": None
-            }, 200
-        return {
-            "ok": False,
-            "data": None,
-            "error": "Sanci\u00f3n no encontrada",
-            "meta": None
-        }, 404
-    except Exception as e:
-        return {
-            "ok": False,
-            "error": str(e),
-            "data": None,
-            "meta": None
-        }, 409
-
-
-#El ABM para despues
-@app.post("/reservas")                        # Ruta POST /reservas
-def post_reserva():
-    body = request.get_json(force=True)       # Leo JSON del body
-    required = ["nombre_sala","edificio","fecha","id_turno"]  # Campos mínimos
-    if not all(k in body for k in required):  # Valido que vengan
-        return jsonify({"error":"Faltan campos"}), 400
-    try:
-        filas = crear_reserva(                # Inserto la reserva
-            body["nombre_sala"],
-            body["edificio"],
-            body["fecha"],                    # "YYYY-MM-DD"
-            int(body["id_turno"]),
-            body.get("estado","activa")       # por defecto "activa"
-        )
-        return jsonify({"ok": True, "filas_afectadas": filas}), 201
-    except Exception as e:                    # Si algo sale mal (ej. UNIQUE)
-        return jsonify({"ok": False, "error": str(e)}), 409
 
 if __name__ == "__main__":                    # Si corro "python app.py"
     app.run(debug=True)                       # Levanta servidor en :5000

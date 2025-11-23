@@ -5,10 +5,23 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace FRONT_BD.Services;
 
-public sealed class AuthTokenHandler(AuthState authState) : DelegatingHandler
+/// <summary>
+/// DelegatingHandler que agrega el token actual (Authorization + auth_token en query)
+/// a cada request hacia el backend y detecta respuestas 401 para invalidar la sesion local.
+/// </summary>
+public sealed class AuthTokenHandler : DelegatingHandler
 {
-    private readonly AuthState _authState = authState;
+    private readonly AuthState _authState;
 
+    public AuthTokenHandler(AuthState authState)
+    {
+        _authState = authState;
+    }
+
+    /// <summary>
+    /// Adjunta el token al encabezado y querystring antes de enviar el request y,
+    /// si /auth/me devuelve 401, marca la sesion como no autorizada.
+    /// </summary>
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         await _authState.EnsureTokenLoadedAsync();
@@ -21,12 +34,13 @@ public sealed class AuthTokenHandler(AuthState authState) : DelegatingHandler
             request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {token}");
 
             if (request.RequestUri is not null &&
-                !string.IsNullOrWhiteSpace(request.RequestUri.ToString()) &&
-                !string.Equals(request.Method.Method, HttpMethod.Get.Method, StringComparison.OrdinalIgnoreCase))
+                !string.IsNullOrWhiteSpace(request.RequestUri.ToString()))
             {
                 var uriString = request.RequestUri.ToString();
                 var pathValue = request.RequestUri.AbsolutePath ?? string.Empty;
-                if (!uriString.Contains("auth_token=") && !pathValue.StartsWith("/auth", StringComparison.OrdinalIgnoreCase))
+                if (!uriString.Contains("auth_token=")
+                    && !pathValue.StartsWith("/auth/login", StringComparison.OrdinalIgnoreCase)
+                    && !pathValue.StartsWith("/auth/logout", StringComparison.OrdinalIgnoreCase))
                 {
                     var newUri = new Uri(QueryHelpers.AddQueryString(uriString, "auth_token", token!));
                     request.RequestUri = newUri;
@@ -40,7 +54,7 @@ public sealed class AuthTokenHandler(AuthState authState) : DelegatingHandler
 
         var response = await base.SendAsync(request, cancellationToken);
 
-        var requestedPath = request.RequestUri?.AbsolutePath ?? "";
+        var requestedPath = request.RequestUri?.AbsolutePath ?? string.Empty;
         if (response.StatusCode == HttpStatusCode.Unauthorized
             && hadToken
             && requestedPath.Equals("/auth/me", StringComparison.OrdinalIgnoreCase))
@@ -48,8 +62,6 @@ public sealed class AuthTokenHandler(AuthState authState) : DelegatingHandler
             _authState.MarkUnauthorized();
         }
 
-
         return response;
     }
 }
-

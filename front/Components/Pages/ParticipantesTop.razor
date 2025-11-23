@@ -1,3 +1,5 @@
+@* @file Components/Pages/ParticipantesTop.razor
+   @brief Reporte BI con los participantes con mayor asistencia efectiva. *@
 @page "/participantes/Top"
 @using Microsoft.AspNetCore.WebUtilities
 @inject IHttpClientFactory HttpFactory
@@ -56,8 +58,14 @@ else
 }
 
 @code {
+    /// <summary>
+    /// Representa un participante y la cantidad de reservas con asistencia.
+    /// </summary>
     public record ParticipanteDTO(string ci_participante, string nombre, string apellido, int reservas_con_asistencia);
 
+    /// <summary>
+    /// Envelope generico del backend.
+    /// </summary>
     public class ApiResp<T>
     {
         public bool ok { get; set; }
@@ -65,6 +73,9 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
+    /// <summary>
+    /// Metadata basica con el total de filas.
+    /// </summary>
     public class Meta { public int count { get; set; } }
 
     bool loading = true;
@@ -72,9 +83,18 @@ else
     List<ParticipanteDTO> datos = new();
 
     // Ordenamiento
+    /// <summary>
+    /// Estado del ordenamiento actual en la tabla.
+    /// </summary>
     SortState sort = new(nameof(ParticipanteDTO.reservas_con_asistencia), false);
+    /// <summary>
+    /// Re-renderiza tras cambiar la columna seleccionada.
+    /// </summary>
     void OnSortToggle(string _) { StateHasChanged(); }
 
+    /// <summary>
+    /// Devuelve la lista ordenada segun la columna activa.
+    /// </summary>
     List<ParticipanteDTO> DatosOrdenados
     {
         get
@@ -99,6 +119,9 @@ else
     DateTime? desde;
     DateTime? hasta;
 
+    /// <summary>
+    /// Carga inicial del ranking sin filtros.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         // Sin fechas predefinidas
@@ -107,6 +130,9 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Valida fechas y consulta el backend.
+    /// </summary>
     async Task Buscar()
     {
         error = null;
@@ -120,11 +146,17 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Handler del submit del formulario.
+    /// </summary>
     async Task OnSubmitBuscar()
     {
         await Buscar();
     }
 
+    /// <summary>
+    /// Restablece filtros y limite por defecto.
+    /// </summary>
     void Resetear()
     {
         // Limpiar fechas sin valores predefinidos
@@ -135,6 +167,9 @@ else
         _ = CargarAsync();
     }
 
+    /// <summary>
+    /// Llama a /participantes/top aplicando los filtros actuales.
+    /// </summary>
     async Task CargarAsync()
     {
         loading = true;
