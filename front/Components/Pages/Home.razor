@@ -28,6 +28,11 @@ else
         </div>
     }
 
+    <div class="alert alert-info mb-3">
+        Recordá que solo podés reservar hasta 2 horas activas por día y un máximo de 3 reservas activas por semana.
+        Docentes y estudiantes de posgrado no tienen estas restricciones cuando usan las salas exclusivas para ellos.
+    </div>
+
     <div class="row g-2 align-items-end mb-3">
         <div class="col-auto">
             <label class="form-label">Edificio</label>
@@ -101,35 +106,88 @@ else
                 @foreach (var sala in salas)
                 {
                     var cssClass = GetSalaCss(sala);
+                    var tipoEtiqueta = NormalizeSalaTipo(sala.tipo_sala).ToUpperInvariant();
+                    var estadoEtiqueta = GetSalaDisponibilidadLabel(sala);
+                    var estadoIconClass = GetSalaStatusIconClass(sala);
+                    var reservaUsuario = ObtenerReservaUsuario(sala.id_reserva);
+                    var esAnfitrionSala = reservaUsuario is not null && EsAnfitrionReserva(reservaUsuario);
+                    var puedeGestionarSala = esAnfitrionSala && reservaUsuario is not null && PuedeGestionarReserva(reservaUsuario);
+                    var puedeCancelarSala = esAnfitrionSala && reservaUsuario is not null && PuedeCancelarReserva(reservaUsuario);
+                    var restriccionMensaje = GetSalaRestriccionMensaje(sala);
                     <div class="@cssClass"
                          role="button"
                          @onclick="() => OnSalaClick(sala)">
-                        <span class="@GetSalaIconClass(sala)"></span>
                         <div class="sala-name">@sala.nombre_sala</div>
-                        <div class="sala-details text-uppercase">@sala.tipo_sala</div>
+                        <div class="sala-details text-uppercase">Tipo: @tipoEtiqueta</div>
                         <div class="sala-details">Capacidad: <strong>@sala.capacidad</strong></div>
-                        @if (sala.reservada)
+                        <div class="sala-status-indicator d-flex align-items-center gap-2">
+                            <span class="@estadoIconClass" title="@estadoEtiqueta">
+                                <span class="status-icon" aria-hidden="true">
+                                    @if (sala.reservada && !esAnfitrionSala)
+                                    {
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor">
+                                            <path d="M10.5 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0" />
+                                            <path d="M0 8s3-5.5 8-5.5S16 8 16 8s-3 5.5-8 5.5S0 8 0 8m8 3.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7" />
+                                        </svg>
+                                    }
+                                    else
+                                    {
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor">
+                                            <path d="M6.5 14.5v-3.505c0-.245.25-.495.5-.495h2c.25 0 .5.25.5.5v3.5a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.146-.354L13 5.793V2.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v1.293L8.354 1.146a.5.5 0 0 0-.708 0l-6 6A.5.5 0 0 0 1.5 7.5v7a.5.5 0 0 0 .5.5h4a.5.5 0 0 0 .5-.5Z" />
+                                        </svg>
+                                    }
+                                </span>
+                            </span>
+                            <span class="sala-status-text">@estadoEtiqueta</span>
+                        </div>
+                        @if (sala.reservada && !string.IsNullOrWhiteSpace(sala.estado_reserva))
                         {
-                            <div class="sala-status badge bg-danger" title="Reservada">
-                                <span class="status-icon status-icon-home" aria-hidden="true"></span>
-                                @if (!string.IsNullOrWhiteSpace(sala.estado_reserva))
+                            <div class="sala-details text-muted small">
+                                Estado actual: @CapitalizarEstado(sala.estado_reserva)
+                            </div>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(restriccionMensaje))
+                        {
+                            <div class="sala-details text-muted small">@restriccionMensaje</div>
+                        }
+                        @if (sala.reservada && sala.id_reserva.HasValue && esAnfitrionSala && reservaUsuario is not null)
+                        {
+                            <div class="sala-actions d-flex gap-2 flex-wrap mt-3">
+                                @if (puedeGestionarSala)
                                 {
-                                    <span class="ms-1 text-light">@CapitalizarEstado(sala.estado_reserva)</span>
+                                    <button class="reserva-action-btn btn btn-primary btn-sm"
+                                            type="button"
+                                            title="Gestionar participantes"
+                                            @onclick="async () => await OnSalaGestionarClick(reservaUsuario)"
+                                            @onclick:stopPropagation="true">
+                                        <svg xmlns="http://www.w3.org/2000/svg"
+                                             viewBox="0 0 16 16"
+                                             fill="currentColor"
+                                             aria-hidden="true">
+                                            <path d="M15 14s1 0 1-1-1-4-5-4-5 3-5 4 1 1 1 1zm-7.978-1L7 12.996c.001-.264.167-1.03.76-1.72C8.312 10.629 9.282 10 11 10c1.717 0 2.687.63 3.24 1.276.593.69.758 1.457.76 1.72l-.008.002-.014.002zM11 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4m3-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0M6.936 9.28a6 6 0 0 0-1.23-.247A7 7 0 0 0 5 9c-4 0-5 3-5 4q0 1 1 1h4.216A2.24 2.24 0 0 1 5 13c0-1.01.377-2.042 1.09-2.904.243-.294.526-.569.846-.816M4.92 10A5.5 5.5 0 0 0 4 13H1c0-.26.164-1.03.76-1.724.545-.636 1.492-1.256 3.16-1.275ZM1.5 5.5a3 3 0 1 1 6 0 3 3 0 0 1-6 0m3-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4" />
+                                        </svg>
+                                        <span class="visually-hidden">Gestionar participantes</span>
+                                    </button>
                                 }
-                            </div>
-                        }
-                        else if (!sala.user_puede_reservar)
-                        {
-                            var restriccion = GetSalaRestriccionTooltip(sala);
-                            <div class="sala-status badge bg-dark" title="@restriccion">
-                                <span class="status-icon status-icon-home" aria-hidden="true"></span>
-                            </div>
-                            <div class="sala-details text-muted small">@restriccion</div>
-                        }
-                        else
-                        {
-                            <div class="sala-status badge bg-success" title="Disponible">
-                                <span class="status-icon status-icon-home" aria-hidden="true"></span>
+                                @if (puedeCancelarSala)
+                                {
+                                    <button class="reserva-action-btn btn btn-outline-danger btn-sm"
+                                            type="button"
+                                            title="Cancelar reserva"
+                                            disabled="@EstaAccionEnProgreso(reservaUsuario.id_reserva)"
+                                            @onclick="async () => await OnSalaCancelarClick(reservaUsuario)"
+                                            @onclick:stopPropagation="true">
+                                        <svg xmlns="http://www.w3.org/2000/svg"
+                                             viewBox="0 0 16 16"
+                                             fill="currentColor"
+                                             aria-hidden="true">
+                                            <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708" />
+                                        </svg>
+                                        <span class="visually-hidden">
+                                            @(EstaAccionEnProgreso(reservaUsuario.id_reserva) ? "Cancelando..." : "Cancelar reserva")
+                                        </span>
+                                    </button>
+                                }
                             </div>
                         }
                     </div>
@@ -183,7 +241,8 @@ else
                                         var puedeGestionar = PuedeGestionarReserva(reserva);
                                         var puedeCancelar = PuedeCancelarReserva(reserva);
                                         var puedeDarseDeBaja = PuedeDarseDeBaja(reserva);
-                                        var puedeVerParticipantes = reserva.es_pasada || !esAnfitrion || EsReservaConAccesoParticipantes(reserva);
+                                        var esActiva = EsReservaActiva(reserva);
+                                        var puedeVerParticipantes = reserva.es_pasada || !esAnfitrion || esActiva;
                                         var capacidadTexto = reserva.capacidad.HasValue ? reserva.capacidad.Value.ToString() : "-";
                                         <tr class="@(reserva.es_pasada ? "table-light" : string.Empty)">
                                             <td>
@@ -196,9 +255,9 @@ else
                                             </td>
                                             <td>@($"{reserva.hora_inicio} - {reserva.hora_fin}")</td>
                                             <td>
-                                    <span class="badge @GetReservaEstadoBadgeClase(reserva)">
-                                        @GetReservaEstadoTexto(reserva)
-                                    </span>
+                                                <span class="badge @GetReservaEstadoBadgeClase(reserva)">
+                                                    @CapitalizarEstado(reserva.estado)
+                                                </span>
                                             </td>
                                             <td>
                                                 <strong>@reserva.participantes</strong>
@@ -727,6 +786,8 @@ else
             turnos = response.data.turnos ?? new();
 
             await LoadSalasAsync();
+            await CargarMisReservasAsync();
+            await CargarMisReservasAsync();
         }
         catch (Exception ex)
         {
@@ -833,10 +894,21 @@ else
     static bool EsReservaCancelada(ReservaUsuario reserva)
         => string.Equals(reserva.estado, "cancelada", StringComparison.OrdinalIgnoreCase);
 
-    static bool EsReservaConAccesoParticipantes(ReservaUsuario reserva)
-        => string.Equals(reserva.estado, "finalizada", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(reserva.estado, "cancelada", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(reserva.estado, "sin asistencia", StringComparison.OrdinalIgnoreCase);
+    static string CapitalizarEstado(string? estado)
+        => string.IsNullOrWhiteSpace(estado)
+            ? "-"
+            : char.ToUpperInvariant(estado![0]) + (estado.Length > 1 ? estado[1..].ToLowerInvariant() : string.Empty);
+
+    static string GetReservaEstadoBadgeClase(ReservaUsuario reserva)
+    {
+        if (reserva.es_pasada)
+            return "bg-secondary";
+        if (EsReservaCancelada(reserva))
+            return "bg-danger";
+        if (EsReservaActiva(reserva))
+            return "bg-success";
+        return "bg-secondary";
+    }
 
     bool PuedeGestionarReserva(ReservaUsuario reserva)
         => EsAnfitrionReserva(reserva) && reserva.puede_modificar && !reserva.es_pasada && EsReservaActiva(reserva);
@@ -849,30 +921,6 @@ else
 
     bool EsAnfitrionReserva(ReservaUsuario? reserva)
         => reserva is not null && string.Equals(reserva.rol_usuario, "anfitrion", StringComparison.OrdinalIgnoreCase);
-
-    static string GetReservaEstadoBadgeClase(ReservaUsuario reserva)
-    {
-        if (reserva.es_pasada || string.Equals(reserva.estado, "finalizada", StringComparison.OrdinalIgnoreCase) || string.Equals(reserva.estado, "sin asistencia", StringComparison.OrdinalIgnoreCase))
-            return "bg-secondary";
-
-        if (EsReservaCancelada(reserva))
-            return "bg-danger";
-
-        if (EsReservaActiva(reserva))
-            return "bg-success";
-
-        return "bg-secondary";
-    }
-
-    static string CapitalizarEstado(string? estado)
-        => string.IsNullOrWhiteSpace(estado)
-            ? "-"
-            : estado.Length == 1
-                ? estado.ToUpperInvariant()
-                : char.ToUpperInvariant(estado[0]) + estado[1..].ToLowerInvariant();
-
-    static string GetReservaEstadoTexto(ReservaUsuario reserva)
-        => CapitalizarEstado(reserva.estado);
 
     bool EsReservaEnGestionAnfitrion => EsAnfitrionReserva(reservaEnGestion);
 
@@ -1331,6 +1379,12 @@ else
     {
         if (sala.reservada && sala.id_reserva.HasValue)
         {
+            var reservaUsuario = ObtenerReservaUsuario(sala.id_reserva);
+            if (reservaUsuario is not null && EsAnfitrionReserva(reservaUsuario))
+            {
+                await AbrirGestionReservaAsync(reservaUsuario);
+                return;
+            }
             await MostrarParticipantesAsync(sala);
             return;
         }
@@ -1340,6 +1394,12 @@ else
             await AbrirReservaModalAsync(sala);
         }
     }
+
+    Task OnSalaGestionarClick(ReservaUsuario reserva)
+        => AbrirGestionReservaAsync(reserva);
+
+    Task OnSalaCancelarClick(ReservaUsuario reserva)
+        => CancelarReservaAsync(reserva);
 
     async Task MostrarParticipantesAsync(SalaEstado sala)
     {
@@ -1533,6 +1593,7 @@ else
             salaParaReserva = null;
             participantesSeleccionados.Clear();
             await LoadSalasAsync();
+            await CargarMisReservasAsync();
         }
         catch (Exception ex)
         {
@@ -1556,17 +1617,6 @@ else
         _ = CargarParticipantesDisponiblesAsync();
     }
 
-    string GetSalaIconClass(SalaEstado sala)
-    {
-        var tipo = NormalizeSalaTipo(sala.tipo_sala);
-        return tipo switch
-        {
-            "docente" => "sala-icon bi bi-people-nav-menu",
-            "posgrado" => "sala-icon bi bi-turnos-nav-menu",
-            _ => "sala-icon bi bi-reserva-top-nav-menu"
-        };
-    }
-
     string GetSalaCss(SalaEstado sala)
     {
         if (sala.reservada)
@@ -1576,23 +1626,46 @@ else
         return "sala-card estado-disponible";
     }
 
-    string GetSalaRestriccionTooltip(SalaEstado sala)
+    string GetSalaDisponibilidadLabel(SalaEstado sala)
     {
-        if (sala is null)
-            return "No habilitada";
-        var motivo = sala.motivo_restriccion;
-        if (string.IsNullOrWhiteSpace(motivo))
-            return "No habilitada";
-        return motivo switch
+        if (sala.reservada)
+            return !string.IsNullOrWhiteSpace(sala.estado_reserva)
+                ? CapitalizarEstado(sala.estado_reserva)
+                : "Reservada";
+        if (!sala.user_puede_reservar)
+            return "No disponible";
+        return "Disponible";
+    }
+
+    string GetSalaStatusIconClass(SalaEstado sala)
+    {
+        var baseClass = "sala-status badge ";
+        if (sala.reservada)
+            return baseClass + "bg-danger";
+        if (!sala.user_puede_reservar)
+            return baseClass + "bg-dark";
+        return baseClass + "bg-success";
+    }
+
+    string? GetSalaRestriccionMensaje(SalaEstado sala)
+    {
+        if (sala.reservada || sala.user_puede_reservar)
+            return null;
+        return sala.motivo_restriccion switch
         {
-            "turno_finalizado" => "Turno finalizado",
-            "requiere_docente" => "Solo docentes",
-            "requiere_posgrado" => "Solo posgrado o docentes",
-            "suspendido" => "Usuario suspendido",
-            "sin_participante" => "Participante no disponible",
-            _ => motivo.Replace("_", " ")
+            "turno_finalizado" => "El turno ya finalizó.",
+            "requiere_docente" => "Solo habilitada para docentes.",
+            "requiere_posgrado" => "Solo habilitada para posgrado o docentes.",
+            "suspendido" => "No disponible por suspensión vigente.",
+            "sin_participante" => "No se encontró el participante actual.",
+            _ => sala.motivo_restriccion?.Replace("_", " ")
         };
     }
+
+    ReservaUsuario? ObtenerReservaUsuario(int? idReserva)
+        => idReserva.HasValue
+            ? misReservas.FirstOrDefault(r => r.id_reserva == idReserva.Value)
+            : null;
 
     string? GetParticipanteRestriccion(ParticipanteDetalle participante)
     {

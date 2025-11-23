@@ -1,3 +1,6 @@
+@* @file Components/Layout/MainLayout.razor
+   @brief Layout principal que envuelve todas las paginas protegidas, sincroniza AuthState
+   y valida la navegacion segun los permisos declarados en RolePermissions. *@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject AuthState Auth
@@ -51,6 +54,9 @@ else
     bool isReady;
     bool loggingOut;
 
+    /// <summary>
+    /// Suscribe eventos de Auth/Nav, inicializa el estado y redirige segun la sesion actual.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         Auth.AuthenticationStateChanged += HandleAuthChanged;
@@ -68,6 +74,9 @@ else
         }
     }
 
+    /// <summary>
+    /// Reacciona a cambios de autenticacion navegando al login o al home y revalidando permisos.
+    /// </summary>
     void HandleAuthChanged()
     {
         InvokeAsync(() =>
@@ -90,12 +99,18 @@ else
         });
     }
 
+    /// <summary>
+    /// Normaliza la URI recibida y determina si apunta al login.
+    /// </summary>
     static bool IsLoginRoute(string uri)
     {
         var path = new Uri(uri).AbsolutePath;
         return string.Equals(path, "/login", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Navega solo cuando el destino es distinto de la ruta actual.
+    /// </summary>
     void NavigateIfDifferent(string target)
     {
         var currentPath = new Uri(Nav.Uri).AbsolutePath;
@@ -105,6 +120,9 @@ else
         }
     }
 
+    /// <summary>
+    /// Vuelve a evaluar permisos ante cualquier cambio de ubicacion.
+    /// </summary>
     void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         InvokeAsync(() =>
@@ -114,6 +132,9 @@ else
         });
     }
 
+    /// <summary>
+    /// Comprueba si el rol actual puede acceder a la ruta activa y redirige al home en caso contrario.
+    /// </summary>
     void EnsureRouteAllowed()
     {
         if (!Auth.SessionLoaded || !Auth.IsAuthenticated)
@@ -129,6 +150,9 @@ else
         NavigateIfDifferent("/");
     }
 
+    /// <summary>
+    /// Ejecuta el logout remoto y limpia el estado local mostrando feedback en el boton.
+    /// </summary>
     async Task CerrarSesion()
     {
         if (loggingOut)
@@ -149,6 +173,9 @@ else
         }
     }
 
+    /// <summary>
+    /// Durante el primer render restaura la sesion desde storage/backend antes de permitir navegar.
+    /// </summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
@@ -170,6 +197,9 @@ else
         }
     }
 
+    /// <summary>
+    /// Cancela la suscripcion a los eventos de Auth y NavigationManager.
+    /// </summary>
     public void Dispose()
     {
         Auth.AuthenticationStateChanged -= HandleAuthChanged;

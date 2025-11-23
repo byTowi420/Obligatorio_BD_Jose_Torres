@@ -3,8 +3,8 @@ using System;
 namespace FRONT_BD.Services;
 
 /// <summary>
-/// Matriz centralizada de permisos de navegación. Se usa tanto para dibujar el
-/// menú como para evitar accesos manuales a rutas restringidas.
+/// Matriz centralizada de permisos de navegacion. Se usa para renderizar el menu
+/// y para bloquear rutas segun el rol autenticado (admin, bi o user).
 /// </summary>
 internal static class RolePermissions
 {
@@ -24,13 +24,24 @@ internal static class RolePermissions
         "/participantes/historial-reservas"
     };
 
+    /// <summary>Indica si el rol equivale a admin (case-insensitive).</summary>
     internal static bool IsAdmin(string? role) => string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Indica si el rol equivale a bi (case-insensitive).</summary>
     internal static bool IsBi(string? role) => string.Equals(role, "bi", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Indica si el rol equivale a user (case-insensitive).</summary>
     internal static bool IsUser(string? role) => string.Equals(role, "user", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Los ABM completos solo estan disponibles para admin.</summary>
     internal static bool CanSeeAbm(string? role) => IsAdmin(role);
+
+    /// <summary>Los reportes se habilitan para admin o BI.</summary>
     internal static bool CanSeeReports(string? role) => IsAdmin(role) || IsBi(role);
 
+    /// <summary>
+    /// Evalua si el rol puede acceder al menos a una de las rutas provistas.
+    /// </summary>
     internal static bool CanAccessAny(string? role, params string[] routes)
     {
         foreach (var route in routes)
@@ -44,6 +55,9 @@ internal static class RolePermissions
         return false;
     }
 
+    /// <summary>
+    /// Regla general de acceso a rutas basada en prefijos y rol actual.
+    /// </summary>
     internal static bool CanAccessRoute(string? role, string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -76,6 +90,9 @@ internal static class RolePermissions
         return false;
     }
 
+    /// <summary>
+    /// Normaliza rutas para comparaciones (agrega slash inicial, quita slash final, pasa a minusculas).
+    /// </summary>
     private static string NormalizePath(string path)
     {
         var trimmed = path.Trim();

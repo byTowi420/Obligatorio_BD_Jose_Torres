@@ -3,9 +3,28 @@ from datetime import datetime, timedelta, date, time
 from decimal import Decimal
 from math import ceil
 from flask import g, jsonify, request
+from mysql.connector import Error as MySQLError
 
 from Queries_participantes import query_agregar_participante_reserva, query_eliminar_participante_reserva, query_obtener_participantes_reserva, query_participantes_detalle_por_ci
-from Queries_reservas import bi_crear_reserva, bi_query_reservas_asistencias_rol_tipo, bi_query_reservas_carrera_facultad, bi_query_reservas_ratio_uso, query_actualizar_estado_reserva, query_actualizar_reserva, query_crear_reserva_abm, query_eliminar_reserva, query_listar_reservas, query_listar_reservas_participante, query_listar_reservas_total, query_obtener_estado_reserva, query_obtener_reserva, query_obtener_reserva_por_slot, query_reserva_incluye_participante
+from Queries_reservas import (
+    bi_crear_reserva,
+    bi_query_reservas_asistencias_rol_tipo,
+    bi_query_reservas_carrera_facultad,
+    bi_query_reservas_ratio_uso,
+    query_actualizar_estado_reserva,
+    query_actualizar_reserva,
+    query_crear_reserva_abm,
+    query_eliminar_reserva,
+    query_listar_reservas,
+    query_listar_reservas_participante,
+    query_listar_reservas_total,
+    query_obtener_estado_reserva,
+    query_obtener_reserva,
+    query_obtener_reserva_por_slot,
+    query_reserva_incluye_participante,
+    query_contar_reservas_activas_en_fecha,
+    query_contar_reservas_activas_en_semana,
+)
 from Queries_salas import query_listar_edificios, query_obtener_sala, query_sala_existe
 from Queries_sanciones import query_crear_sancion
 from Queries_turnos import query_listar_turnos, query_obtener_turno, query_turno_existe
@@ -15,12 +34,62 @@ def register_reservas_routes(app, helpers):
     _forbidden = helpers.forbidden
     _get_current_participant = helpers.get_current_participant
     _normalize_participant_record = helpers.normalize_participant_record
+    _normalize_sala_tipo = helpers.normalize_sala_tipo
     _normalize_reservation_role = helpers.normalize_reservation_role
     _participant_can_use_sala = helpers.participant_can_use_sala
+    _participant_is_exempt = helpers.participant_is_exempt_from_limits
     _reservation_allows_changes = helpers.reservation_allows_changes
     _reservation_has_finished = helpers.reservation_has_finished
     _reservation_has_started = helpers.reservation_has_started
     _reservation_participant_role = helpers.reservation_participant_role
+
+    def _format_db_error(exc: Exception, fallback: str) -> str:
+        """
+        Produce un mensaje de error legible cuando MySQL arroja una excepcion
+        (por ejemplo, desde un trigger o constraint).
+        """
+        if isinstance(exc, MySQLError):
+            message = (exc.msg or "").strip()
+            if message:
+                return message
+        message = str(exc).strip()
+        if ": " in message:
+            message = message.split(": ", 1)[1].strip()
+        return message or fallback
+
+    def _participant_display_name(detalle: dict[str, object] | None, ci: str) -> str:
+        nombre = str((detalle or {}).get("nombre") or "").strip()
+        apellido = str((detalle or {}).get("apellido") or "").strip()
+        parts = [part for part in (nombre, apellido) if part]
+        if parts:
+            return " ".join(parts)
+        return f"El participante {ci}"
+
+    def _enforce_participant_limits(part_map: dict[str, dict[str, object]], sala_tipo: str | None, fecha_value) -> tuple[bool, str | None]:
+        if not part_map:
+            return True, None
+        sala_tipo_norm = _normalize_sala_tipo(sala_tipo)
+        if sala_tipo_norm != "libre":
+            return True, None
+        if isinstance(fecha_value, (datetime, date)):
+            fecha_iso = fecha_value.strftime("%Y-%m-%d")
+        else:
+            fecha_iso = str(fecha_value or "").strip()
+        if not fecha_iso:
+            return True, None
+        for ci, detalle in part_map.items():
+            ci_norm = str(ci or "").strip()
+            if not ci_norm:
+                continue
+            if _participant_is_exempt(detalle, sala_tipo):
+                continue
+            reservas_dia = query_contar_reservas_activas_en_fecha(ci_norm, fecha_iso)
+            if reservas_dia >= 2:
+                return False, f"{_participant_display_name(detalle, ci_norm)} ya tiene 2 reservas activas para esa fecha."
+            reservas_semana = query_contar_reservas_activas_en_semana(ci_norm, fecha_iso)
+            if reservas_semana >= 3:
+                return False, f"{_participant_display_name(detalle, ci_norm)} ya tiene 3 reservas activas en esa semana."
+        return True, None
 
     @app.get("/home/init")
     def home_init():
@@ -184,6 +253,15 @@ def register_reservas_routes(app, helpers):
                     "meta": None
                 }, 400
 
+        limites_ok, limite_error = _enforce_participant_limits(participantes_map, sala.get("tipo_sala"), fecha)
+        if not limites_ok:
+            return {
+                "ok": False,
+                "error": limite_error,
+                "data": None,
+                "meta": None
+            }, 400
+
         existente = query_obtener_reserva_por_slot(nombre_sala, edificio, fecha.isoformat(), id_turno_int)
         if existente:
             return {
@@ -198,7 +276,7 @@ def register_reservas_routes(app, helpers):
         except Exception as exc:
             return {
                 "ok": False,
-                "error": str(exc),
+                "error": _format_db_error(exc, "No se pudo crear la reserva."),
                 "data": None,
                 "meta": None
             }, 409
@@ -222,7 +300,7 @@ def register_reservas_routes(app, helpers):
             query_eliminar_reserva(id_reserva)
             return {
                 "ok": False,
-                "error": str(exc),
+                "error": _format_db_error(exc, "No se pudo agregar a los participantes de la reserva."),
                 "data": None,
                 "meta": None
             }, 409

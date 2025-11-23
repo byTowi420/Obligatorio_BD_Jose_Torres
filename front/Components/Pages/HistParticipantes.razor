@@ -1,3 +1,5 @@
+@* @file Components/Pages/HistParticipantes.razor
+   @brief Reporte historico de reservas por participante con filtros y paginacion. *@
 @page "/participantes/historial-reservas"
 @using Microsoft.AspNetCore.WebUtilities
 @inject IHttpClientFactory HttpFactory
@@ -107,6 +109,9 @@ else
 
 @code {
     // DTO en snake_case para matchear las claves del JSON del backend
+    /// <summary>
+    /// DTO que mapea la respuesta JSON del historial de reservas.
+    /// </summary>
     public record RegistroDTO(
         string ci,
         string nombre,
@@ -123,6 +128,9 @@ else
         public DateTime FechaOrdenable => DateSortHelper.GetDateForSort(fecha);
     }
 
+    /// <summary>
+    /// Contenedor generico que replica el envelope { ok, data, error, meta }.
+    /// </summary>
     public class ApiResp<T>
     {
         public bool ok { get; set; }
@@ -130,6 +138,9 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
+    /// <summary>
+    /// Metadata de paginacion enviada por el backend.
+    /// </summary>
     public class Meta
     {
         public int count { get; set; }
@@ -152,16 +163,31 @@ else
     int totalPaginas = 1;
     int paginaActual = 1;
 
+    /// <summary>
+    /// Cantidad de filas solicitadas al backend (al menos 1).
+    /// </summary>
     int PageSize => Math.Max(1, limit);
+    /// <summary>
+    /// Indica si existe una pagina anterior disponible.
+    /// </summary>
     bool PuedePaginaAnterior => paginaActual > 1;
+    /// <summary>
+    /// Indica si existe una pagina siguiente disponible.
+    /// </summary>
     bool PuedePaginaSiguiente => paginaActual < totalPaginas;
 
+    /// <summary>
+    /// Cambia el criterio de orden y reinicia la paginacion.
+    /// </summary>
     async Task OnSortToggle(string _)
     {
         paginaActual = 1;
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Devuelve la lista actual ordenada segun la columna seleccionada.
+    /// </summary>
     List<RegistroDTO> RegistrosOrdenados
     {
         get
@@ -198,6 +224,9 @@ else
     DateTime? desde;
     DateTime? hasta;
 
+    /// <summary>
+    /// Carga el historial por primera vez sin filtros de fecha.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         // Sin fechas predefinidas
@@ -206,6 +235,9 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Valida los filtros y dispara la recarga del historial.
+    /// </summary>
     async Task Buscar()
     {
         error = null;
@@ -219,11 +251,17 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Wrapper para el submit del formulario.
+    /// </summary>
     async Task OnSubmitBuscar()
     {
         await Buscar();
     }
 
+    /// <summary>
+    /// Limpia filtros y vuelve a la primera pagina.
+    /// </summary>
     void Resetear()
     {
         // Limpiar filtros sin fechas predefinidas
@@ -237,6 +275,9 @@ else
         _ = CargarAsync(resetPage: true);
     }
 
+    /// <summary>
+    /// Llama al backend, procesa la respuesta y actualiza la tabla/paginacion.
+    /// </summary>
     async Task CargarAsync(bool resetPage = false)
     {
         if (resetPage)
@@ -316,6 +357,9 @@ else
         }
     }
 
+    /// <summary>
+    /// Cambia de pagina siempre que el numero sea valido.
+    /// </summary>
     async Task CambiarPagina(int nuevaPagina)
     {
         if (loading || nuevaPagina < 1 || nuevaPagina > totalPaginas || nuevaPagina == paginaActual)
@@ -325,12 +369,24 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Navega a la pagina inmediatamente anterior.
+    /// </summary>
     async Task IrPaginaAnterior() => await CambiarPagina(paginaActual - 1);
 
+    /// <summary>
+    /// Navega a la pagina inmediatamente siguiente.
+    /// </summary>
     async Task IrPaginaSiguiente() => await CambiarPagina(paginaActual + 1);
 
+    /// <summary>
+    /// Coleccion que describe los elementos visibles de la paginacion.
+    /// </summary>
     IEnumerable<PaginationEntry> PaginationItems => BuildPagination(paginaActual, totalPaginas);
 
+    /// <summary>
+    /// Construye los botones/ellipsis de la paginacion segun la pagina actual.
+    /// </summary>
     static IEnumerable<PaginationEntry> BuildPagination(int current, int total)
     {
         var items = new List<PaginationEntry>();
@@ -361,6 +417,9 @@ else
         return items;
     }
 
+    /// <summary>
+    /// Representa una entrada de paginacion (numero o ellipsis).
+    /// </summary>
     record PaginationEntry(int? Page, bool IsCurrent, bool IsEllipsis)
     {
         public static PaginationEntry Ellipsis => new(null, false, true);

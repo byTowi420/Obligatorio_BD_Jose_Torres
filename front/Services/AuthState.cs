@@ -1,3 +1,4 @@
+
 using System.Net;
 using System.Net.Http.Json;
 using System.Threading;
@@ -7,11 +8,10 @@ using Microsoft.JSInterop;
 namespace FRONT_BD.Services;
 
 /// <summary>
-/// Servicio singleton que sincroniza el estado de autenticación entre:
-///  - backend (cookies AUTH_TOKEN / AUTH_SESSION)
-///  - almacenamiento local del browser (localStorage)
-///  - componentes Blazor (evento AuthenticationStateChanged)
-/// También expone helpers para login/logout y revalida la sesión con /auth/me.
+/// Servicio singleton que sincroniza el estado de autenticacion entre el backend Flask,
+/// el almacenamiento local del navegador y los componentes Blazor que reaccionan al
+/// evento <see cref="AuthenticationStateChanged"/>.
+/// Tambien expone helpers para login/logout y revalida la sesion llamando a /auth/me.
 /// </summary>
 public sealed class AuthState
 {
@@ -28,21 +28,38 @@ public sealed class AuthState
     private const string EmailStorageKey = "reservas.auth.email";
     private const string RoleStorageKey = "reservas.auth.role";
 
+    /// <summary>
+    /// Crea una instancia inyectando la fabrica de HttpClient y el runtime JS
+    /// que se usa para sincronizar el estado con localStorage.
+    /// </summary>
     public AuthState(IHttpClientFactory httpFactory, IJSRuntime js)
     {
         _httpFactory = httpFactory;
         _js = js;
     }
 
+    /// <summary>Indica si existe un token valido cargado en memoria.</summary>
     public bool IsAuthenticated => _isAuthenticated;
+
+    /// <summary>Correo electronico asociado al token vigente.</summary>
     public string? Email => _email;
+
+    /// <summary>Token HMAC que se enviara en los requests al backend.</summary>
     public string? Token => _token;
+
+    /// <summary>Rol normalizado (admin/bi/user) resultante del token actual.</summary>
     public string? Role => _role;
+
+    /// <summary>True cuando la sesion ya fue restaurada desde storage/backend.</summary>
     public bool SessionLoaded => _sessionLoaded;
 
+    /// <summary>Evento que se dispara cada vez que cambian token, email o rol.</summary>
     public event Action? AuthenticationStateChanged;
 
-    /// <summary>Se llama una vez por layout/página antes de usar AuthState.</summary>
+    /// <summary>
+    /// Se llama una unica vez por circuito/layout para cargar el estado persistido
+    /// antes de que otros componentes dependan del resultado.
+    /// </summary>
     public async Task InitializeAsync()
     {
         if (_initialized)
@@ -53,8 +70,8 @@ public sealed class AuthState
     }
 
     /// <summary>
-    /// Revalida el token guardado contra /auth/me. Si el backend devuelve 401 se
-    /// dispara un logout silencioso para forzar la redirección a /login.
+    /// Revalida el token en memoria contra /auth/me. Si el backend devuelve 401/403,
+    /// se limpia la sesion local para forzar que la UI redirija al login.
     /// </summary>
     public async Task RefreshAsync()
     {
@@ -72,7 +89,6 @@ public sealed class AuthState
         }
         catch
         {
-            // Ignorar errores de red
             _sessionLoaded = true;
             return;
         }
@@ -106,7 +122,13 @@ public sealed class AuthState
         _sessionLoaded = true;
     }
 
-    /// <summary>Intenta hacer login y persiste token/rol si la llamada fue exitosa.</summary>
+    /// <summary>
+    /// Intenta hacer login con /auth/login, persiste el token retornado y luego
+    /// vuelve a validar la sesion para poblar email/rol.
+    /// </summary>
+    /// <param name="email">Correo institucional del usuario.</param>
+    /// <param name="password">Contrasena ingresada en el formulario.</param>
+    /// <returns>Tuple con bandera de exito y mensaje de error cuando corresponde.</returns>
     public async Task<(bool Success, string? Error)> LoginAsync(string email, string password)
     {
         var client = _httpFactory.CreateClient("backend");
@@ -127,7 +149,7 @@ public sealed class AuthState
                 return (true, null);
             }
 
-            var error = payload?.error ?? "Credenciales inválidas.";
+            var error = payload?.error ?? "Credenciales invalidas.";
             UpdateState(false, null, null, null, persist: true);
             return (false, error);
         }
@@ -138,7 +160,9 @@ public sealed class AuthState
         }
     }
 
-    /// <summary>Elimina sesión en backend + storage local.</summary>
+    /// <summary>
+    /// Invoca /auth/logout y limpia cualquier token persistido sin importar el resultado.
+    /// </summary>
     public async Task LogoutAsync()
     {
         try
@@ -157,6 +181,10 @@ public sealed class AuthState
         }
     }
 
+    /// <summary>
+    /// Limpia la sesion, notifica a los suscriptores y marca la sesion como cargada.
+    /// Se usa cuando /auth/me responde 401.
+    /// </summary>
     internal void MarkUnauthorized()
     {
         UpdateState(false, null, null, null, persist: true);
@@ -164,7 +192,10 @@ public sealed class AuthState
         _sessionLoaded = true;
     }
 
-
+    /// <summary>
+    /// Garantiza que la sesion (token/email/rol) este restaurada desde localStorage
+    /// y, si hay token, fuerza una revalidacion inmediata contra el backend.
+    /// </summary>
     public async Task EnsureSessionRestoredAsync()
     {
         if (_sessionLoaded)
@@ -182,12 +213,18 @@ public sealed class AuthState
         }
     }
 
+    /// <summary>
+    /// Carga el token desde storage si aun no esta en memoria. No golpea al backend.
+    /// </summary>
     public async Task EnsureTokenLoadedAsync()
     {
         if (string.IsNullOrWhiteSpace(_token))
             await RefreshFromStorageAsync();
     }
 
+    /// <summary>
+    /// Actualiza las banderas internas y dispara la persistencia/eventos cuando corresponde.
+    /// </summary>
     private void UpdateState(bool isAuthenticated, string? email, string? token, string? role, bool persist)
     {
         var previousToken = _token;
@@ -215,9 +252,12 @@ public sealed class AuthState
         {
             AuthenticationStateChanged?.Invoke();
         }
-
     }
 
+    /// <summary>
+    /// Lee token/email/rol desde localStorage y, si encuentra datos consistentes,
+    /// actualiza el estado sin persistir nuevamente.
+    /// </summary>
     private async Task RefreshFromStorageAsync()
     {
         try
@@ -239,6 +279,9 @@ public sealed class AuthState
         }
     }
 
+    /// <summary>
+    /// Sincroniza el estado actual con localStorage (set/remove segun haya token).
+    /// </summary>
     private async Task PersistSessionAsync()
     {
         try
@@ -266,5 +309,3 @@ public sealed class AuthState
     private record LoginResponse(string token, string email, string? role);
     private record UserResponse(string email, string? role);
 }
-
-

@@ -1,3 +1,5 @@
+@* @file Components/Pages/Login.razor
+   @brief Pantalla de autenticacion que consume AuthState y redirige segun el resultado. *@
 @page "/login"
 @layout Layout.LoginLayout
 @inject AuthState Auth
@@ -30,6 +32,9 @@
     string? error;
     bool loading;
 
+    /// <summary>
+    /// Inicializa AuthState y redirige al home cuando ya hay una sesion activa.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         await Auth.InitializeAsync();
@@ -39,6 +44,9 @@
         }
     }
 
+    /// <summary>
+    /// Valida los campos, muestra feedback y delega el login en AuthState.
+    /// </summary>
     async Task OnSubmit()
     {
         error = null;

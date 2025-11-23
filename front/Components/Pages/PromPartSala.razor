@@ -1,3 +1,5 @@
+@* @file Components/Pages/PromPartSala.razor
+   @brief Reporte de promedio de participantes por sala y edificio. *@
 @page "/salas/promedio-participantes"
 @using Microsoft.AspNetCore.WebUtilities
 @inject IHttpClientFactory HttpFactory
@@ -56,8 +58,14 @@ else
 @code {
     // DTO en snake_case para matchear el JSON actual
     //definir estas clases en el front? en un razor?
+    /// <summary>
+    /// Resultado de promedio de participantes por sala/edificio.
+    /// </summary>
     public record TurnoDTO(string nombre_sala, string edificio, double promedio_participantes);
 
+    /// <summary>
+    /// Envelope generico que replica la estructura del backend.
+    /// </summary>
     public class ApiResp<T>
     {
         public bool ok { get; set; }
@@ -65,6 +73,9 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
+    /// <summary>
+    /// Metadata basica con el total de filas devuelto por la API.
+    /// </summary>
     public class Meta { public int count { get; set; } }
 
     bool loading = true;
@@ -72,9 +83,18 @@ else
     List<TurnoDTO> datos = new();
 
     // Ordenamiento
+    /// <summary>
+    /// Estado del ordenamiento actual.
+    /// </summary>
     SortState sort = new(nameof(TurnoDTO.promedio_participantes), false);
+    /// <summary>
+    /// Fuerza el re-render luego de cambiar el encabezado de orden.
+    /// </summary>
     void OnSortToggle(string _) { StateHasChanged(); }
 
+    /// <summary>
+    /// Retorna los datos ordenados segun la columna seleccionada.
+    /// </summary>
     List<TurnoDTO> DatosOrdenados
     {
         get
@@ -100,6 +120,9 @@ else
     DateTime? desde;
     DateTime? hasta;
 
+    /// <summary>
+    /// Carga el ranking sin filtros iniciales.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         // Sin fechas predefinidas
@@ -109,6 +132,9 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Valida el rango de fechas y recarga la tabla.
+    /// </summary>
     async Task Buscar()
     {
         error = null;
@@ -122,11 +148,17 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Controla el submit del formulario.
+    /// </summary>
     async Task OnSubmitBuscar()
     {
         await Buscar();
     }
 
+    /// <summary>
+    /// Restablece los filtros a sus valores por defecto.
+    /// </summary>
     void Resetear()
     {
         // Limpiar fechas sin valores predefinidos
@@ -137,6 +169,9 @@ else
         _ = CargarAsync(); // fire-and-forget UI
     }
 
+    /// <summary>
+    /// Obtiene los datos del backend aplicando filtros/orden.
+    /// </summary>
     async Task CargarAsync()
     {
         loading = true;

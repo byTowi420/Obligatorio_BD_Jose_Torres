@@ -1,3 +1,5 @@
+@* @file Components/Pages/ReservasRatioUso.razor
+   @brief Widget BI que calcula el porcentaje de reservas efectivas vs canceladas. *@
 @page "/Reservas/ratio-uso"
 @using Microsoft.AspNetCore.WebUtilities
 @inject IHttpClientFactory HttpFactory
@@ -48,8 +50,14 @@ else
 }
 
 @code {
+    /// <summary>
+    /// Resultado con los porcentajes de uso/no uso.
+    /// </summary>
     public record RatioDTO(decimal pct_utilizadas, decimal pct_no_utilizadas);
 
+    /// <summary>
+    /// Envelope generico de respuestas del backend.
+    /// </summary>
     public class ApiResp<T>
     {
         public bool ok { get; set; }
@@ -57,6 +65,9 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
+    /// <summary>
+    /// Metadata minima devuelta por la API.
+    /// </summary>
     public class Meta { public int count { get; set; } }
 
     bool loading = true;
@@ -67,6 +78,9 @@ else
     DateTime? desde;
     DateTime? hasta;
 
+    /// <summary>
+    /// Carga el ratio usando el mes actual por defecto.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         // Sin fechas predefinidas
@@ -75,6 +89,9 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Valida las fechas ingresadas y vuelve a consultar el backend.
+    /// </summary>
     async Task Buscar()
     {
         error = null;
@@ -88,11 +105,17 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Manejador del submit del formulario.
+    /// </summary>
     async Task OnSubmitBuscar()
     {
         await Buscar();
     }
 
+    /// <summary>
+    /// Resetea el rango de fechas al mes en curso.
+    /// </summary>
     void Resetear()
     {
         var hoy = DateTime.Today;
@@ -105,6 +128,9 @@ else
         _ = CargarAsync();
     }
 
+    /// <summary>
+    /// Consume la API /reservas/ratio-uso aplicando los filtros vigentes.
+    /// </summary>
     async Task CargarAsync()
     {
         loading = true;

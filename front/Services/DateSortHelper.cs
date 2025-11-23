@@ -3,6 +3,10 @@ using System.Globalization;
 
 namespace FRONT_BD.Services;
 
+/// <summary>
+/// Utilidad que intenta parsear cadenas de fechas en multiples formatos/culturas
+/// para obtener un <see cref="DateTime"/> comparable dentro de las tablas BI.
+/// </summary>
 public static class DateSortHelper
 {
     private static readonly string[] KnownFormats =
@@ -34,6 +38,8 @@ public static class DateSortHelper
     /// Devuelve un DateTime utilitario para ordenar fechas representadas como cadenas (dd/MM/yyyy, dd MMM yyyy, etc).
     /// Si la cadena no puede parsearse, devuelve DateTime.MinValue para mantener un orden estable.
     /// </summary>
+    /// <param name="raw">Cadena original tal como se muestra en la UI.</param>
+    /// <returns>Fecha interpretada o <see cref="DateTime.MinValue"/> cuando no se pudo convertir.</returns>
     public static DateTime GetDateForSort(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))

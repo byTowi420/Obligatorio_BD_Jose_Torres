@@ -1,3 +1,5 @@
+@* @file Components/Pages/TopTurnos.razor
+   @brief Ranking de turnos mas solicitados segun el historico de reservas. *@
 @page "/Reservas/top-turnos"
 @using Microsoft.AspNetCore.WebUtilities
 @inject IHttpClientFactory HttpFactory
@@ -57,8 +59,14 @@ else
 
 @code {
     // DTO en snake_case para matchear el JSON actual
+    /// <summary>
+    /// Resultado de uso por turno (id + horario + cantidad).
+    /// </summary>
     public record TurnoDTO(int id_turno, string hora_inicio, string hora_fin, int cantidad);
 
+    /// <summary>
+    /// Envelope generico del backend.
+    /// </summary>
     public class ApiResp<T>
     {
         public bool ok { get; set; }
@@ -66,6 +74,9 @@ else
         public string? error { get; set; }
         public Meta? meta { get; set; }
     }
+    /// <summary>
+    /// Metadata con el total de filas retornadas.
+    /// </summary>
     public class Meta { public int count { get; set; } }
 
     bool loading = true;
@@ -73,9 +84,18 @@ else
     List<TurnoDTO> datos = new();
 
     // Ordenamiento
+    /// <summary>
+    /// Estado del ordenamiento en la tabla.
+    /// </summary>
     SortState sort = new(nameof(TurnoDTO.cantidad), false);
+    /// <summary>
+    /// Re-renderiza tras cambiar la columna activa.
+    /// </summary>
     void OnSortToggle(string _) { StateHasChanged(); }
 
+    /// <summary>
+    /// Devuelve los turnos ordenados segun el criterio seleccionado.
+    /// </summary>
     List<TurnoDTO> TurnosOrdenados
     {
         get
@@ -102,6 +122,9 @@ else
     DateTime? desde;
     DateTime? hasta;
 
+    /// <summary>
+    /// Carga los turnos mas demandados sin filtros iniciales.
+    /// </summary>
     protected override async Task OnInitializedAsync()
     {
         // Sin filtro predefinido de fecha
@@ -110,6 +133,9 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Valida el rango de fechas y vuelve a consultar la API.
+    /// </summary>
     async Task Buscar()
     {
         error = null;
@@ -123,11 +149,17 @@ else
         await CargarAsync();
     }
 
+    /// <summary>
+    /// Handler del submit del formulario.
+    /// </summary>
     async Task OnSubmitBuscar()
     {
         await Buscar();
     }
 
+    /// <summary>
+    /// Restablece los filtros a sus valores por defecto.
+    /// </summary>
     void Resetear()
     {
         // Limpiar fechas, sin valores predefinidos
@@ -137,6 +169,9 @@ else
         _ = CargarAsync(); // fire-and-forget UI
     }
 
+    /// <summary>
+    /// Consulta /reservas/top-turnos y actualiza el listado.
+    /// </summary>
     async Task CargarAsync()
     {
         loading = true;

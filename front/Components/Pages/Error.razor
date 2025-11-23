@@ -1,4 +1,6 @@
-﻿@page "/Error"
+@* @file Components/Pages/Error.razor
+   @brief Pantalla de error generica que muestra el resumen y un boton para volver a Home. *@
+@page "/Error"
 @using System.Diagnostics
 
 <PageTitle>Error</PageTitle>
@@ -25,11 +27,24 @@
 </p>
 
 @code{
+    /// <summary>
+    /// Contexto propagado desde ErrorBoundary para recuperar el identificador de la request.
+    /// </summary>
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
 
+    /// <summary>
+    /// Identificador unico de la request actual (se muestra solo cuando existe).
+    /// </summary>
     private string? RequestId { get; set; }
+
+    /// <summary>
+    /// Indica si debe renderizarse el bloque con el RequestId.
+    /// </summary>
     private bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
 
+    /// <summary>
+    /// Captura el identificador de la actividad actual o del HttpContext.
+    /// </summary>
     protected override void OnInitialized() =>
         RequestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
 

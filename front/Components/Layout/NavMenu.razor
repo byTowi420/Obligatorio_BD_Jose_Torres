@@ -1,3 +1,5 @@
+@* @file Components/Layout/NavMenu.razor
+   @brief Sidebar dinamico que muestra grupos segun RolePermissions y mantiene el estado expandido. *@
 @implements IDisposable
 @inject NavigationManager Nav
 @inject AuthState Auth
@@ -227,17 +229,36 @@
     bool openParticipantes;
     bool openSanciones;
 
+    /// <summary>Helper corto para validar acceso a una ruta puntual.</summary>
     bool CanAccess(string path) => RolePermissions.CanAccessRoute(Auth.Role, path);
+
+    /// <summary>Determina si el grupo Reservas debe mostrarse para el rol actual.</summary>
     bool ShouldShowReservasGroup() => RolePermissions.CanAccessAny(Auth.Role, "/Reservas/ABM", "/Reservas/top-turnos", "/Reservas/rol-tipo", "/Reservas/carreras", "/Reservas/ratio-uso");
+
+    /// <summary>Determina si el grupo Salas debe mostrarse para el rol actual.</summary>
     bool ShouldShowSalasGroup() => RolePermissions.CanAccessAny(Auth.Role, "/Salas/ABM", "/Salas/top", "/salas/promedio-participantes", "/Salas/edificios", "/Salas/top-turnos");
+
+    /// <summary>Determina si el grupo Participantes debe mostrarse para el rol actual.</summary>
     bool ShouldShowParticipantesGroup() => RolePermissions.CanAccessAny(Auth.Role, "/Participantes/ABM", "/Participantes/top", "/Participantes/historial-reservas");
+
+    /// <summary>Determina si el grupo Sanciones debe mostrarse para el rol actual.</summary>
     bool ShouldShowSancionesGroup() => RolePermissions.CanAccessAny(Auth.Role, "/Sanciones/ABM", "/Sanciones/rol-tipo", "/Sanciones/Historial");
 
-    void ToggleReservas()      { openReservas = !openReservas; if (openReservas) { openSalas = openParticipantes = openSanciones = false; } }
-    void ToggleSalas()         { openSalas = !openSalas; if (openSalas) { openReservas = openParticipantes = openSanciones = false; } }
-    void ToggleParticipantes() { openParticipantes = !openParticipantes; if (openParticipantes) { openReservas = openSalas = openSanciones = false; } }
-    void ToggleSanciones()     { openSanciones = !openSanciones; if (openSanciones) { openReservas = openSalas = openParticipantes = false; } }
+    /// <summary>Alterna el grupo de Reservas asegurando que el resto quede cerrado.</summary>
+    void ToggleReservas() { openReservas = !openReservas; if (openReservas) { openSalas = openParticipantes = openSanciones = false; } }
 
+    /// <summary>Alterna el grupo de Salas asegurando que el resto quede cerrado.</summary>
+    void ToggleSalas() { openSalas = !openSalas; if (openSalas) { openReservas = openParticipantes = openSanciones = false; } }
+
+    /// <summary>Alterna el grupo de Participantes asegurando que el resto quede cerrado.</summary>
+    void ToggleParticipantes() { openParticipantes = !openParticipantes; if (openParticipantes) { openReservas = openSalas = openSanciones = false; } }
+
+    /// <summary>Alterna el grupo de Sanciones asegurando que el resto quede cerrado.</summary>
+    void ToggleSanciones() { openSanciones = !openSanciones; if (openSanciones) { openReservas = openSalas = openParticipantes = false; } }
+
+    /// <summary>
+    /// Suscribe eventos y calcula el grupo abierto cuando se inicializa el componente.
+    /// </summary>
     protected override void OnInitialized()
     {
         UpdateOpenGroup(Nav.Uri);
@@ -245,18 +266,26 @@
         Auth.AuthenticationStateChanged += OnAuthChanged;
     }
 
+    /// <summary>
+    /// Sincroniza el estado abierto/cerrado al navegar entre rutas.
+    /// </summary>
     void OnLocChanged(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
         UpdateOpenGroup(e.Location);
         StateHasChanged();
     }
 
+    /// <summary>
+    /// Fuerza un render cuando cambia el rol/estado de autenticacion.
+    /// </summary>
     void OnAuthChanged()
     {
         InvokeAsync(StateHasChanged);
     }
 
-    // [COPIAR/PEGAR] Ajustá estas reglas si agregás nuevos grupos/rutas
+    /// <summary>
+    /// Ajusta el grupo abierto en funcion de la ruta actual.
+    /// </summary>
     void UpdateOpenGroup(string uri)
     {
         var path = new Uri(uri).AbsolutePath.ToLowerInvariant();
@@ -271,9 +300,13 @@
         { openSanciones = true; openReservas = openSalas = openParticipantes = false; }
     }
 
+    /// <summary>
+    /// Cancela la suscripcion a los eventos de navegacion y autenticacion.
+    /// </summary>
     public void Dispose()
     {
         Nav.LocationChanged -= OnLocChanged;
         Auth.AuthenticationStateChanged -= OnAuthChanged;
     }
 }
+

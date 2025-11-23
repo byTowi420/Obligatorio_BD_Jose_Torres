@@ -5,9 +5,9 @@ using System.Net.Sockets;
 namespace FRONT_BD.Services;
 
 /// <summary>
-/// Fábrica scoped que entrega un HttpClient específico por circuito Blazor.
-/// Cada cliente obtiene su propio AuthTokenHandler + SocketsHttpHandler,
-/// evitando que múltiples sesiones compartan el mismo pipeline.
+/// Fabrica scoped que entrega un <see cref="HttpClient"/> dedicado por circuito Blazor.
+/// Cada cliente obtiene su propio <see cref="AuthTokenHandler"/> y <see cref="SocketsHttpHandler"/>,
+/// evitando que multiples sesiones compartan handlers o cookies globales.
 /// </summary>
 public sealed class BackendHttpClientFactory : IHttpClientFactory, IDisposable
 {
@@ -15,12 +15,22 @@ public sealed class BackendHttpClientFactory : IHttpClientFactory, IDisposable
     private readonly Uri _baseUri;
     private HttpClient? _client;
 
+    /// <summary>
+    /// Inicializa la fabrica resolviendo el <see cref="IServiceProvider"/> scoped
+    /// y la URI base configurada para el backend Flask.
+    /// </summary>
     public BackendHttpClientFactory(IServiceProvider services, Uri backendBaseUri)
     {
         _services = services;
         _baseUri = backendBaseUri;
     }
 
+    /// <summary>
+    /// Devuelve siempre el mismo cliente por circuito, inicializandolo con el
+    /// delegating handler que agrega tokens y preferencias de loopback.
+    /// </summary>
+    /// <param name="name">Nombre ignorado (contract de IHttpClientFactory).</param>
+    /// <returns>Instancia cacheada de <see cref="HttpClient"/>.</returns>
     public HttpClient CreateClient(string name)
     {
         if (_client is not null)
@@ -42,6 +52,10 @@ public sealed class BackendHttpClientFactory : IHttpClientFactory, IDisposable
         return _client;
     }
 
+    /// <summary>
+    /// Configura el handler HTTP deshabilitando cookies y prefiriendo loopback
+    /// cuando el backend apunta a localhost.
+    /// </summary>
     private HttpMessageHandler CreateBackendHandler()
     {
         var handler = new SocketsHttpHandler
@@ -58,11 +72,14 @@ public sealed class BackendHttpClientFactory : IHttpClientFactory, IDisposable
         return handler;
     }
 
+    /// <summary>
+    /// Callback que intenta resolver loopback antes de recurrir al DNS estandar.
+    /// </summary>
     private static ValueTask<Stream> ConnectWithLoopbackPreferenceAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
     {
         if (context.DnsEndPoint is null)
         {
-            throw new InvalidOperationException("Se esperaba un DnsEndPoint para establecer la conexión.");
+            throw new InvalidOperationException("Se esperaba un DnsEndPoint para establecer la conexion.");
         }
 
         if (!string.Equals(context.DnsEndPoint.Host, "localhost", StringComparison.OrdinalIgnoreCase))
@@ -73,6 +90,9 @@ public sealed class BackendHttpClientFactory : IHttpClientFactory, IDisposable
         return ConnectLoopbackFirstAsync(context.DnsEndPoint.Port, cancellationToken);
     }
 
+    /// <summary>
+    /// Intenta conectarse primero a 127.0.0.1/::1 y, si falla, recurre al DNS.
+    /// </summary>
     private static async ValueTask<Stream> ConnectLoopbackFirstAsync(int port, CancellationToken cancellationToken)
     {
         var stream = await TryConnectAsync(IPAddress.Loopback, port, cancellationToken).ConfigureAwait(false);
@@ -86,6 +106,9 @@ public sealed class BackendHttpClientFactory : IHttpClientFactory, IDisposable
         return await ConnectUsingDnsAsync(new DnsEndPoint("localhost", port), cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Resuelve todas las direcciones para el host y prueba IPv4 primero, luego IPv6.
+    /// </summary>
     private static async ValueTask<Stream> ConnectUsingDnsAsync(DnsEndPoint endpoint, CancellationToken cancellationToken)
     {
         IPAddress[] addresses;
@@ -126,6 +149,9 @@ public sealed class BackendHttpClientFactory : IHttpClientFactory, IDisposable
         throw new HttpRequestException($"No se pudo conectar a {endpoint.Host}:{endpoint.Port}.");
     }
 
+    /// <summary>
+    /// Intenta abrir un <see cref="Socket"/> y lo expone como <see cref="NetworkStream"/> al caller.
+    /// </summary>
     private static async Task<Stream?> TryConnectAsync(IPAddress address, int port, CancellationToken cancellationToken)
     {
         var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
@@ -150,6 +176,9 @@ public sealed class BackendHttpClientFactory : IHttpClientFactory, IDisposable
         }
     }
 
+    /// <summary>
+    /// Libera el cliente cacheado (y por consiguiente sus handlers).
+    /// </summary>
     public void Dispose()
     {
         _client?.Dispose();

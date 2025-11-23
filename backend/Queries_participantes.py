@@ -1,13 +1,20 @@
-# Queries_participantes.py
-"""Consultas relacionadas con participantes, tanto dentro de reservas como en el
-ABM dedicado. Incluye utilidades para validar existencia, obtener catálogos
-para formularios y exponer la información que consumen los reportes BI."""
+"""@file Queries_participantes.py
+@brief Consultas SQL del dominio de participantes, tanto para reservas como para reportes BI.
+
+Agrupa las lecturas y escrituras sobre participante/reserva_participante y expone helpers
+de compatibilidad, catalogos para formularios y consultas agregadas para tableros.
+"""
 
 from db import fetch_all, fetch_one, execute, ROLE_AUTH
 
 
 # === Participantes dentro de una reserva ====================================
 def query_listar_participantes_reserva(id_reserva):
+    """
+    @brief Devuelve los participantes activos asociados a la reserva indicada.
+    @param id_reserva Identificador entero de la reserva.
+    @return list[dict] Filas ordenadas con rol, asistencia y compatibilidad de sala.
+    """
     sql = """
         SELECT rp.ci_participante AS ci,
                p.nombre,
@@ -51,6 +58,13 @@ def query_listar_participantes_reserva(id_reserva):
 
 
 def query_agregar_participante_reserva(id_reserva, ci_participante, rol="participante"):
+    """
+    @brief Inserta o reactiva un participante dentro de la reserva indicada.
+    @param id_reserva Reserva objetivo.
+    @param ci_participante Documento del participante.
+    @param rol Rol a asignar (participante/anfitrion).
+    @return int Filas afectadas por el UPSERT.
+    """
     sql = """
         INSERT INTO reserva_participante (ci_participante, id_reserva, rol, asistencia)
         VALUES (%s, %s, %s, FALSE)
@@ -64,6 +78,12 @@ def query_agregar_participante_reserva(id_reserva, ci_participante, rol="partici
 
 
 def query_eliminar_participante_reserva(id_reserva, ci_participante):
+    """
+    @brief Marca como eliminada la participacion del CI dentro de la reserva.
+    @param id_reserva Reserva objetivo.
+    @param ci_participante Documento del participante.
+    @return int Cantidad de filas actualizadas.
+    """
     sql = """
         UPDATE reserva_participante
         SET eliminada = 1
@@ -75,6 +95,13 @@ def query_eliminar_participante_reserva(id_reserva, ci_participante):
 
 
 def query_actualizar_asistencia(id_reserva, ci_participante, asistencia):
+    """
+    @brief Actualiza la bandera de asistencia para un participante concreto.
+    @param id_reserva Reserva objetivo.
+    @param ci_participante Documento a actualizar.
+    @param asistencia Valor booleano enviado por la UI.
+    @return int Filas afectadas.
+    """
     sql = """
         UPDATE reserva_participante
         SET asistencia = %s
@@ -86,6 +113,12 @@ def query_actualizar_asistencia(id_reserva, ci_participante, asistencia):
 
 
 def query_listar_participantes_disponibles(id_reserva, busqueda=None):
+    """
+    @brief Lista los participantes que no forman parte de la reserva y que cumplen los filtros de busqueda.
+    @param id_reserva Reserva usada para excluir participantes ya agregados.
+    @param busqueda Texto opcional para filtrar por CI, nombre, apellido o email.
+    @return list[dict] Catologo ordenado con sanciones y compatibilidad.
+    """
     filtro_busqueda = None
     if busqueda and busqueda.strip():
         filtro_busqueda = f"%{busqueda.strip()}%"
@@ -140,8 +173,15 @@ def query_listar_participantes_disponibles(id_reserva, busqueda=None):
 
 
 
-# === ABM de participantes (catálogo y CRUD) =================================
+# === ABM de participantes (catßlogo y CRUD) =================================
 def query_listar_participantes_abm(nombre=None, apellido=None, solo_eliminadas=False):
+    """
+    @brief Pagina el catalogo del ABM de participantes segun nombre/apellido y estado.
+    @param nombre Patron LIKE aplicado al nombre.
+    @param apellido Patron LIKE aplicado al apellido.
+    @param solo_eliminadas Cuando es True solo se listan registros marcados como eliminados.
+    @return list[dict] Resultados ordenados alfabeticamente.
+    """
     nombre = nombre if nombre else '%'
     apellido = apellido if apellido else '%'
     eliminada_flag = 1 if solo_eliminadas else 0
@@ -158,6 +198,11 @@ def query_listar_participantes_abm(nombre=None, apellido=None, solo_eliminadas=F
 
 
 def query_obtener_participante(ci):
+    """
+    @brief Recupera un participante activo por CI.
+    @param ci Cedula del participante.
+    @return dict | None Registro encontrado o None.
+    """
     sql = """
         SELECT ci, nombre, apellido, email
         FROM participante
@@ -167,6 +212,14 @@ def query_obtener_participante(ci):
 
 
 def query_crear_participante(ci, nombre, apellido, email):
+    """
+    @brief Inserta un nuevo participante en el catalogo principal.
+    @param ci Cedula.
+    @param nombre Nombre propio.
+    @param apellido Apellido.
+    @param email Correo institucional.
+    @return int Filas afectadas (1 cuando fue creado).
+    """
     sql = """
         INSERT INTO participante (ci, nombre, apellido, email)
         VALUES (%s, %s, %s, %s)
@@ -175,6 +228,14 @@ def query_crear_participante(ci, nombre, apellido, email):
 
 
 def query_actualizar_participante(ci, nombre, apellido, email):
+    """
+    @brief Actualiza los datos basicos del participante.
+    @param ci Cedula a modificar.
+    @param nombre Nombre nuevo.
+    @param apellido Apellido nuevo.
+    @param email Email nuevo.
+    @return int Filas modificadas.
+    """
     sql = """
         UPDATE participante
         SET nombre = %s, apellido = %s, email = %s
@@ -184,6 +245,11 @@ def query_actualizar_participante(ci, nombre, apellido, email):
 
 
 def query_eliminar_participante(ci):
+    """
+    @brief Marca como eliminada la fila del participante.
+    @param ci Cedula objetivo.
+    @return int Filas actualizadas.
+    """
     sql = """
         UPDATE participante
         SET eliminada = 1
@@ -193,6 +259,11 @@ def query_eliminar_participante(ci):
 
 
 def query_reactivar_participante(ci):
+    """
+    @brief Revierte la eliminacion logica del participante.
+    @param ci Cedula objetivo.
+    @return int Filas actualizadas.
+    """
     sql = """
         UPDATE participante
         SET eliminada = 0
@@ -202,19 +273,34 @@ def query_reactivar_participante(ci):
 
 
 
-# === Utilidades para autenticación/catálogos adicionales ====================
+# === Utilidades para autenticaci≤n/catßlogos adicionales ====================
 def query_login_obtener(correo):
+    """
+    @brief Obtiene las credenciales/rol asociadas a un correo para el login interno.
+    @param correo Correo electronico del usuario.
+    @return dict | None Credenciales encontradas o None.
+    """
     sql = "SELECT correo, contrasenia, rango FROM login WHERE correo = %s"
     return fetch_one(sql, (correo,), role=ROLE_AUTH)
 
 
 def query_participante_existe(ci):
+    """
+    @brief Comprueba si existe un participante activo con la cedula indicada.
+    @param ci Cedula objetivo.
+    @return bool True cuando hay al menos un registro activo.
+    """
     sql = "SELECT COUNT(*) as count FROM participante WHERE ci = %s AND eliminada = 0"
     result = fetch_one(sql, (ci,))
     return result and result.get('count', 0) > 0
 
 
 def query_obtener_participantes_reserva(id_reserva):
+    """
+    @brief Devuelve solo los CI asociados a la reserva (sin datos adicionales).
+    @param id_reserva Identificador numerico.
+    @return list[dict] CI listos para comparar.
+    """
     sql = """
         SELECT ci_participante
         FROM reserva_participante
@@ -225,6 +311,10 @@ def query_obtener_participantes_reserva(id_reserva):
 
 
 def query_listar_participantes_dropdown():
+    """
+    @brief Construye un catalogo ligero (CI + nombre/apellido) para dropdowns.
+    @return list[dict] Participantes activos ordenados alfabeticamente.
+    """
     sql = """
         SELECT ci, nombre, apellido
         FROM participante
@@ -235,6 +325,11 @@ def query_listar_participantes_dropdown():
 
 
 def query_participante_por_correo(correo):
+    """
+    @brief Busca el registro de participante asociado a un correo y normaliza compatibilidad/sanciones.
+    @param correo Correo que viene del token de autenticacion.
+    @return dict | None Registro enriquecido o None si no existe.
+    """
     sql = """
         SELECT p.ci,
                p.nombre,
@@ -271,6 +366,11 @@ def query_participante_por_correo(correo):
 
 
 def query_listar_participantes_detallado(busqueda=None):
+    """
+    @brief Devuelve el catalogo completo de participantes con filtros de busqueda case-insensitive.
+    @param busqueda Texto opcional para filtrar por nombre, apellido, CI o email.
+    @return list[dict] Registros con flags de sancion y compatibilidad.
+    """
     base_sql = """
         SELECT p.ci,
                p.nombre,
@@ -322,6 +422,11 @@ def query_listar_participantes_detallado(busqueda=None):
 
 
 def query_participantes_detalle_por_ci(ci_list):
+    """
+    @brief Recupera los detalles de una lista de CI manteniendo el orden del conjunto recibido.
+    @param ci_list Coleccion de documentos a consultar.
+    @return list[dict] Registros normalizados; lista vacia cuando no hay entradas.
+    """
     if not ci_list:
         return []
     placeholders = ", ".join(["%s"] * len(ci_list))
@@ -361,8 +466,15 @@ def query_participantes_detalle_por_ci(ci_list):
     return fetch_all(sql, tuple(ci_list))
 
 
-# === Consultas BI (ranking y métricas por participante) =====================
+# === Consultas BI (ranking y mΘtricas por participante) =====================
 def bi_query_promedio_participantes_salas(limit=20, fecha_desde=None, fecha_hasta=None):
+    """
+    @brief Calcula el promedio de participantes por sala/edificio en un rango de fechas.
+    @param limit Cantidad maxima de filas a devolver.
+    @param fecha_desde Limite inferior (YYYY-MM-DD).
+    @param fecha_hasta Limite superior (YYYY-MM-DD).
+    @return list[dict] Resultados ordenados de mayor a menor uso.
+    """
     # Si no te pasan fechas, usa un rango amplio para cubrir toda la historia
     fecha_desde = fecha_desde or "2000-01-01"
     fecha_hasta = fecha_hasta or "2030-12-31"
@@ -392,6 +504,13 @@ def bi_query_promedio_participantes_salas(limit=20, fecha_desde=None, fecha_hast
 
 
 def bi_query_participantes_top(limit=10, fecha_desde=None, fecha_hasta=None):
+    """
+    @brief Lista los participantes con mayor asistencia efectiva dentro del rango indicado.
+    @param limit Cantidad de registros a devolver.
+    @param fecha_desde Limite inferior (YYYY-MM-DD).
+    @param fecha_hasta Limite superior (YYYY-MM-DD).
+    @return list[dict] Ranking por cantidad de reservas con asistencia.
+    """
     # Si no te pasan fechas, usa un rango amplio para cubrir toda la historia
     fecha_desde = fecha_desde or "2000-01-01"
     fecha_hasta = fecha_hasta or "2030-12-31"

@@ -178,3 +178,98 @@ CREATE TABLE sancion_participante(
                                      CONSTRAINT fk_sancion_participante
                                          FOREIGN KEY (ci_participante) REFERENCES participante(ci)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- =========================
+-- RESTRICCIONES DE RESERVAS
+-- =========================
+DELIMITER $$
+
+DROP PROCEDURE IF EXISTS sp_validar_restricciones_reserva_participante $$
+CREATE PROCEDURE sp_validar_restricciones_reserva_participante(
+    IN p_ci_participante VARCHAR(8),
+    IN p_id_reserva INT
+)
+proc_body:BEGIN
+    DECLARE v_estado VARCHAR(15);
+    DECLARE v_fecha DATE;
+    DECLARE v_tipo_sala VARCHAR(8);
+    DECLARE v_reservas_dia INT DEFAULT 0;
+    DECLARE v_reservas_semana INT DEFAULT 0;
+
+    SELECT r.estado, r.fecha, s.tipo_sala
+      INTO v_estado, v_fecha, v_tipo_sala
+    FROM reserva r
+    JOIN sala s ON s.nombre_sala = r.nombre_sala
+               AND s.edificio = r.edificio
+    WHERE r.id_reserva = p_id_reserva
+    LIMIT 1;
+
+    IF v_estado IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'La reserva seleccionada no existe.';
+    END IF;
+
+    IF v_estado <> 'activa' THEN
+        LEAVE proc_body;
+    END IF;
+
+    IF v_tipo_sala <> 'libre' THEN
+        LEAVE proc_body;
+    END IF;
+
+    SELECT COUNT(*)
+      INTO v_reservas_dia
+    FROM reserva_participante rp
+    JOIN reserva r_dia ON r_dia.id_reserva = rp.id_reserva
+    JOIN sala s_dia ON s_dia.nombre_sala = r_dia.nombre_sala
+                   AND s_dia.edificio = r_dia.edificio
+    WHERE rp.ci_participante = p_ci_participante
+      AND rp.eliminada = 0
+      AND r_dia.estado = 'activa'
+      AND r_dia.fecha = v_fecha
+      AND s_dia.tipo_sala = 'libre';
+
+    IF v_reservas_dia >= 2 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'No podes tener mas de 2 horas activas el mismo dia.';
+    END IF;
+
+    SELECT COUNT(*)
+      INTO v_reservas_semana
+    FROM reserva_participante rp
+    JOIN reserva r_sem ON r_sem.id_reserva = rp.id_reserva
+    JOIN sala s_sem ON s_sem.nombre_sala = r_sem.nombre_sala
+                   AND s_sem.edificio = r_sem.edificio
+    WHERE rp.ci_participante = p_ci_participante
+      AND rp.eliminada = 0
+      AND r_sem.estado = 'activa'
+      AND s_sem.tipo_sala = 'libre'
+      AND YEARWEEK(r_sem.fecha, 1) = YEARWEEK(v_fecha, 1);
+
+    IF v_reservas_semana >= 3 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'No podes tener mas de 3 reservas activas en la misma semana.';
+    END IF;
+END $$
+
+DROP TRIGGER IF EXISTS trg_reserva_participante_validaciones_bi $$
+CREATE TRIGGER trg_reserva_participante_validaciones_bi
+BEFORE INSERT ON reserva_participante
+FOR EACH ROW
+BEGIN
+    IF NEW.eliminada = 0 THEN
+        CALL sp_validar_restricciones_reserva_participante(NEW.ci_participante, NEW.id_reserva);
+    END IF;
+END $$
+
+DROP TRIGGER IF EXISTS trg_reserva_participante_validaciones_bu $$
+CREATE TRIGGER trg_reserva_participante_validaciones_bu
+BEFORE UPDATE ON reserva_participante
+FOR EACH ROW
+BEGIN
+    IF NEW.eliminada = 0 AND OLD.eliminada = 1 THEN
+        CALL sp_validar_restricciones_reserva_participante(NEW.ci_participante, NEW.id_reserva);
+    END IF;
+END $$
+
+DELIMITER ;

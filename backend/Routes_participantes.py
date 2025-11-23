@@ -3,9 +3,18 @@ from datetime import datetime, timedelta, date, time
 from decimal import Decimal
 from math import ceil
 from flask import g, jsonify, request
+from mysql.connector import Error as MySQLError
 
 from Queries_participantes import bi_query_participantes_top, query_actualizar_asistencia, query_actualizar_participante, query_agregar_participante_reserva, query_crear_participante, query_eliminar_participante, query_eliminar_participante_reserva, query_listar_participantes_abm, query_listar_participantes_detallado, query_listar_participantes_disponibles, query_listar_participantes_dropdown, query_listar_participantes_reserva, query_obtener_participante, query_obtener_participantes_reserva, query_participantes_detalle_por_ci, query_reactivar_participante
-from Queries_reservas import bi_query_historial_reservas_participante, bi_query_historial_reservas_participante_total, query_obtener_reserva, query_reserva_incluye_participante, query_reserva_tiene_rol
+from Queries_reservas import (
+    bi_query_historial_reservas_participante,
+    bi_query_historial_reservas_participante_total,
+    query_obtener_reserva,
+    query_reserva_incluye_participante,
+    query_reserva_tiene_rol,
+    query_contar_reservas_activas_en_fecha,
+    query_contar_reservas_activas_en_semana,
+)
 from Queries_salas import query_obtener_sala
 from Queries_sanciones import query_participante_sancionado
 
@@ -16,8 +25,53 @@ def register_participantes_routes(app, helpers):
     _normalize_participant_record = helpers.normalize_participant_record
     _normalize_sala_tipo = helpers.normalize_sala_tipo
     _participant_can_use_sala = helpers.participant_can_use_sala
+    _participant_is_exempt = helpers.participant_is_exempt_from_limits
     _reservation_has_started = helpers.reservation_has_started
     _reservation_participant_role = helpers.reservation_participant_role
+
+    def _format_db_error(exc: Exception, fallback: str) -> str:
+        if isinstance(exc, MySQLError):
+            message = (exc.msg or "").strip()
+            if message:
+                return message
+        message = str(exc).strip()
+        if ": " in message:
+            message = message.split(": ", 1)[1].strip()
+        return message or fallback
+
+    def _participant_display_name(detalle: dict[str, object] | None, ci: str) -> str:
+        nombre = str((detalle or {}).get("nombre") or "").strip()
+        apellido = str((detalle or {}).get("apellido") or "").strip()
+        parts = [part for part in (nombre, apellido) if part]
+        if parts:
+            return " ".join(parts)
+        return f"El participante {ci}"
+
+    def _enforce_participant_limits(part_map: dict[str, dict[str, object]], sala_tipo: str | None, fecha_value) -> tuple[bool, str | None]:
+        if not part_map:
+            return True, None
+        sala_tipo_norm = _normalize_sala_tipo(sala_tipo)
+        if sala_tipo_norm != "libre":
+            return True, None
+        if isinstance(fecha_value, (datetime, date)):
+            fecha_iso = fecha_value.strftime("%Y-%m-%d")
+        else:
+            fecha_iso = str(fecha_value or "").strip()
+        if not fecha_iso:
+            return True, None
+        for ci, detalle in part_map.items():
+            ci_norm = str(ci or "").strip()
+            if not ci_norm:
+                continue
+            if _participant_is_exempt(detalle, sala_tipo):
+                continue
+            reservas_dia = query_contar_reservas_activas_en_fecha(ci_norm, fecha_iso)
+            if reservas_dia >= 2:
+                return False, f"{_participant_display_name(detalle, ci_norm)} ya tiene 2 reservas activas en salas libres para la fecha seleccionada."
+            reservas_semana = query_contar_reservas_activas_en_semana(ci_norm, fecha_iso)
+            if reservas_semana >= 3:
+                return False, f"{_participant_display_name(detalle, ci_norm)} ya tiene 3 reservas activas en salas libres esa semana."
+        return True, None
 
     @app.get("/home/participantes")
     def home_participantes():
@@ -197,6 +251,16 @@ def register_participantes_routes(app, helpers):
                 "meta": None
             }, 400
 
+        nuevos_detalle_map = {ci: detalle_map.get(ci) for ci in nuevos if ci in detalle_map}
+        limites_ok, limite_error = _enforce_participant_limits(nuevos_detalle_map, sala.get("tipo_sala"), reserva.get("fecha"))
+        if not limites_ok:
+            return {
+                "ok": False,
+                "error": limite_error,
+                "data": None,
+                "meta": None
+            }, 400
+
         for ci in nuevos:
             detalle = detalle_map.get(ci)
             if not detalle:
@@ -235,7 +299,7 @@ def register_participantes_routes(app, helpers):
                     pass
             return {
                 "ok": False,
-                "error": str(exc),
+                "error": _format_db_error(exc, "No se pudo agregar a los participantes."),
                 "data": None,
                 "meta": None
             }, 409
@@ -341,7 +405,7 @@ def register_participantes_routes(app, helpers):
     def get_participantes_reserva(id_reserva):
         try:
             data = query_listar_participantes_reserva(id_reserva)
-            # Convertir asistencia a booleano explícitamente
+            # Convertir asistencia a booleano explÃ­citamente
             for participante in data:
                 participante['asistencia'] = bool(participante['asistencia'])
             return {
@@ -364,7 +428,7 @@ def register_participantes_routes(app, helpers):
     def get_participantes_disponibles(id_reserva):
         try:
             data = query_listar_participantes_disponibles(id_reserva)
-            # Convertir sancionado a booleano explícitamente
+            # Convertir sancionado a booleano explÃ­citamente
             for participante in data:
                 participante['sancionado'] = bool(participante['sancionado'])
             return {
@@ -415,6 +479,15 @@ def register_participantes_routes(app, helpers):
             }, 400
 
         try:
+            reserva = query_obtener_reserva(id_reserva)
+            if not reserva:
+                return {
+                    "ok": False,
+                    "error": "La reserva indicada no existe.",
+                    "data": None,
+                    "meta": None
+                }, 404
+
             # Validar que el participante no esté sancionado
             if query_participante_sancionado(ci_participante):
                 return {
@@ -432,6 +505,28 @@ def register_participantes_routes(app, helpers):
                     "meta": None
                 }, 409
 
+            detalle_rows = query_participantes_detalle_por_ci([ci_participante])
+            if not detalle_rows:
+                return {
+                    "ok": False,
+                    "error": "No se encontró el participante en el sistema.",
+                    "data": None,
+                    "meta": None
+                }, 404
+            detalle = _normalize_participant_record(detalle_rows[0]) or {}
+            sala_tipo = reserva.get("tipo_sala")
+            if not sala_tipo:
+                sala = query_obtener_sala(reserva.get("nombre_sala"), reserva.get("edificio"))
+                sala_tipo = (sala or {}).get("tipo_sala")
+            limites_ok, limite_error = _enforce_participant_limits({ci_participante: detalle}, sala_tipo, reserva.get("fecha"))
+            if not limites_ok:
+                return {
+                    "ok": False,
+                    "error": limite_error,
+                    "data": None,
+                    "meta": None
+                }, 400
+
             filas = query_agregar_participante_reserva(id_reserva, ci_participante, rol)
             return {
                 "ok": True,
@@ -442,7 +537,7 @@ def register_participantes_routes(app, helpers):
         except Exception as e:
             return {
                 "ok": False,
-                "error": str(e),
+                "error": _format_db_error(e, "No se pudo agregar al participante."),
                 "data": None,
                 "meta": None
             }, 409
@@ -589,7 +684,7 @@ def register_participantes_routes(app, helpers):
         if not ci or not nombre or not apellido or not email:
             return {
                 "ok": False,
-                "error": "CI, nombre, apellido y email no pueden estar vacíos",
+                "error": "CI, nombre, apellido y email no pueden estar vacÃ­os",
                 "data": None,
                 "meta": None
             }, 400
@@ -633,7 +728,7 @@ def register_participantes_routes(app, helpers):
         if not ci or not nombre or not apellido or not email:
             return {
                 "ok": False,
-                "error": "CI, nombre, apellido y email no pueden estar vacíos",
+                "error": "CI, nombre, apellido y email no pueden estar vacÃ­os",
                 "data": None,
                 "meta": None
             }, 400
@@ -695,13 +790,13 @@ def register_participantes_routes(app, helpers):
         except Exception as e:
             return {
                 "ok": False,
-                "error": str(e),
+                "error": _format_db_error(e, "No se pudo agregar al participante."),
                 "data": None,
                 "meta": None
             }, 409
 
 
-    # 9 Top participantes con más reservas efectivas
+    # 9 Top participantes con mÃ¡s reservas efectivas
     @app.get("/participantes/Top")
     def get_participantes_top():
         def parse_date(value):
@@ -761,7 +856,7 @@ def register_participantes_routes(app, helpers):
             except ValueError:
                 return None
         def to_like(value: str | None):
-            # Si viene vacío o None -> '%'
+            # Si viene vacÃ­o o None -> '%'
             if not value or not value.strip():
                 return '%'
             # %texto% para que haga contains (no exacto)
@@ -875,3 +970,4 @@ def register_participantes_routes(app, helpers):
                 "data": None,
                 "meta": None
             }, 500
+
